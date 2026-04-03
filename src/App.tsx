@@ -20,6 +20,10 @@ const defaultParams: MapParams = {
   lonLatRatio: 1.0,
   graticuleStep: 15,
   lineWidth: 1.25,
+  waveAmplitude: 0,
+  waveFrequency: 3.0,
+  waveSpeed: 0.3,
+  showGraticule: true,
 };
 
 export default function App() {
@@ -82,6 +86,9 @@ export default function App() {
       noiseLacunarity: +(1 + Math.random() * 3).toFixed(1),
       noisePersistence: +(0.1 + Math.random() * 0.8).toFixed(2),
       lonLatRatio: +(0.2 + Math.random() * 4.8).toFixed(1),
+      waveAmplitude: +(Math.random() * 8).toFixed(1),
+      waveFrequency: +(0.5 + Math.random() * 9.5).toFixed(1),
+      waveSpeed: +(Math.random() * 1.0).toFixed(2),
     }));
   }, []);
 
@@ -101,6 +108,9 @@ export default function App() {
       <SliderPanel
         params={params}
         onChange={handleParamChange}
+        onToggleBool={(key) =>
+          setParams((prev) => ({ ...prev, [key]: !prev[key] }))
+        }
         freeDrift={freeDrift}
         onToggleFreeDrift={() => {
           setFreeDrift((f) => {

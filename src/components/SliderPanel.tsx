@@ -16,6 +16,9 @@ const sliders: SliderDef[] = [
   { key: "noiseLacunarity", label: "lacunarity", min: 1.0, max: 4.0, step: 0.1 },
   { key: "noisePersistence", label: "persistence", min: 0.1, max: 0.9, step: 0.05 },
   { key: "lonLatRatio", label: "lon/lat ratio", min: 0.2, max: 5.0, step: 0.1 },
+  { key: "waveAmplitude", label: "wave amplitude", min: 0, max: 15, step: 0.5 },
+  { key: "waveFrequency", label: "wave frequency", min: 0.5, max: 10.0, step: 0.5 },
+  { key: "waveSpeed", label: "wave speed", min: 0, max: 1.0, step: 0.05 },
   // { key: "graticuleStep", label: "graticule step", min: 5, max: 60, step: 5 },
   // { key: "lineWidth", label: "line width", min: 0.25, max: 3.0, step: 0.25 },
 ];
@@ -23,11 +26,12 @@ const sliders: SliderDef[] = [
 interface Props {
   params: MapParams;
   onChange: (key: keyof MapParams, value: number) => void;
+  onToggleBool: (key: keyof MapParams) => void;
   freeDrift: boolean;
   onToggleFreeDrift: () => void;
 }
 
-export default function SliderPanel({ params, onChange, freeDrift, onToggleFreeDrift }: Props) {
+export default function SliderPanel({ params, onChange, onToggleBool, freeDrift, onToggleFreeDrift }: Props) {
   return (
     <div className="slider-panel">
       <div className="slider-grid">
@@ -49,6 +53,17 @@ export default function SliderPanel({ params, onChange, freeDrift, onToggleFreeD
             </span>
           </div>
         ))}
+      </div>
+      <div className="toggle-row">
+        <label className="slider-label">graticule</label>
+        <button
+          className={`slide-toggle${params.showGraticule ? " on" : ""}`}
+          onClick={() => onToggleBool("showGraticule")}
+          role="switch"
+          aria-checked={params.showGraticule as boolean}
+        >
+          <span className="slide-toggle-knob" />
+        </button>
       </div>
       <div className="toggle-row">
         <label className="slider-label">free drift</label>

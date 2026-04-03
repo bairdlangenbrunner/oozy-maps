@@ -2,6 +2,7 @@ import { useEffect, useRef, useCallback, useId } from "react";
 import * as d3 from "d3-geo";
 import { select } from "d3-selection";
 import { getWanderRotation, getDriftRotation } from "../lib/noise";
+import { wavyGraticule, warpedLandPath } from "../lib/wavyGraticule";
 import type { ProjectionDef, MapParams, Theme } from "../types";
 
 interface Props {
@@ -123,7 +124,7 @@ export default function MapView({
   }, [canvasWidth, getDimensions, clipIdSafe]);
 
   // Update all path `d` attributes — called every frame
-  const updatePaths = useCallback(() => {
+  const updatePaths = useCallback((time = 0) => {
     const svg = svgRef.current;
     const proj = projRef.current;
     const path = pathRef.current;
@@ -152,24 +153,45 @@ export default function MapView({
       .attr("stroke-width", lw);
 
     // Graticule
-    const step = p.graticuleStep;
-    const graticule = pDef.conic
-      ? d3.geoGraticule().extent([[-180, -80], [180, 84]]).step([step, step])()
-      : d3.geoGraticule().step([step, step])();
-    root
-      .select(".graticule-path")
-      .attr("d", path(graticule))
-      .attr("fill", "none")
-      .attr("stroke", fg)
-      .attr("stroke-width", lw);
+    if (p.showGraticule) {
+      const step = p.graticuleStep;
+      let graticulePath: string;
+      if (p.waveAmplitude > 0) {
+        const wavy = wavyGraticule(
+          step,
+          p.waveAmplitude,
+          p.waveFrequency,
+          time * p.waveSpeed,
+          !!pDef.conic
+        );
+        graticulePath = path(wavy) ?? "";
+      } else {
+        const graticule = pDef.conic
+          ? d3.geoGraticule().extent([[-180, -80], [180, 84]]).step([step, step])()
+          : d3.geoGraticule().step([step, step])();
+        graticulePath = path(graticule) ?? "";
+      }
+      root
+        .select(".graticule-path")
+        .attr("d", graticulePath)
+        .attr("fill", "none")
+        .attr("stroke", fg)
+        .attr("stroke-width", lw);
+    } else {
+      root.select(".graticule-path").attr("d", null);
+    }
 
     // Land
     if (worldRef.current) {
+      const landD = p.waveAmplitude > 0
+        ? warpedLandPath(worldRef.current, p.waveAmplitude, p.waveFrequency, time * p.waveSpeed, proj)
+        : path(worldRef.current as any);
       root
         .select(".land-path")
-        .attr("d", path(worldRef.current as any))
+        .attr("d", landD)
         .attr("fill", fg)
-        .attr("stroke", "none");
+        .attr("stroke", "none")
+        .attr("fill-rule", "evenodd");
     }
   }, []);
 
@@ -201,7 +223,7 @@ export default function MapView({
           : getWanderRotation(t, p.wanderSpeed, p.wanderAmount, p.noiseFrequency, p.noiseOctaves, p.noiseLacunarity, p.noisePersistence, p.lonLatRatio);
 
         proj.rotate([wanderLon, wanderLat, 0]);
-        updatePaths();
+        updatePaths(t);
       }
 
       rafRef.current = requestAnimationFrame(animate);

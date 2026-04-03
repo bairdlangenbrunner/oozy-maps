@@ -21,6 +21,10 @@ export interface MapParams {
   lonLatRatio: number;
   graticuleStep: number;
   lineWidth: number;
+  waveAmplitude: number;
+  waveFrequency: number;
+  waveSpeed: number;
+  showGraticule: boolean;
 }
 
 export type Theme = "light" | "dark";

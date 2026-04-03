@@ -190,7 +190,8 @@
 }
 
 .pause-play-btn {
-  min-width: 5.5ch;
+  min-width: 72px;
+  text-align: center;
 }
 
 .control-btn:hover {
