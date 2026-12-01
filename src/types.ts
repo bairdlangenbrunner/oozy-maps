@@ -19,6 +19,7 @@ export interface MapParams {
   noiseLacunarity: number;
   noisePersistence: number;
   lonLatRatio: number;
+  rotationSmoothing: number;
   graticuleStep: number;
   lineWidth: number;
   waveAmplitude: number;
@@ -26,5 +27,10 @@ export interface MapParams {
   waveSpeed: number;
   showGraticule: boolean;
 }
+
+// Keys of MapParams whose values are numbers (i.e. slider-controllable)
+export type NumericParamKey = {
+  [K in keyof MapParams]: MapParams[K] extends number ? K : never;
+}[keyof MapParams];
 
 export type Theme = "light" | "dark";

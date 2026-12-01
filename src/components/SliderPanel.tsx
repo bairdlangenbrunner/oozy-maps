@@ -1,7 +1,8 @@
-import type { MapParams } from "../types";
+import { useId } from "react";
+import type { MapParams, NumericParamKey } from "../types";
 
 interface SliderDef {
-  key: keyof MapParams;
+  key: NumericParamKey;
   label: string;
   min: number;
   max: number;
@@ -10,35 +11,38 @@ interface SliderDef {
 
 const sliders: SliderDef[] = [
   { key: "wanderSpeed", label: "wander speed", min: 0.0, max: 2.0, step: 0.01 },
-  { key: "wanderAmount", label: "wander amount", min: 0, max: 90, step: 1 },
+  { key: "wanderAmount", label: "wander amount", min: 0, max: 180, step: 1 },
   { key: "noiseFrequency", label: "noise frequency", min: 0.1, max: 5.0, step: 0.1 },
   { key: "noiseOctaves", label: "noise octaves", min: 1, max: 6, step: 1 },
   { key: "noiseLacunarity", label: "lacunarity", min: 1.0, max: 4.0, step: 0.1 },
   { key: "noisePersistence", label: "persistence", min: 0.1, max: 0.9, step: 0.05 },
   { key: "lonLatRatio", label: "lon/lat ratio", min: 0.2, max: 5.0, step: 0.1 },
+  { key: "rotationSmoothing", label: "smoothing", min: 0, max: 1.0, step: 0.05 },
   { key: "waveAmplitude", label: "wave amplitude", min: 0, max: 15, step: 0.5 },
   { key: "waveFrequency", label: "wave frequency", min: 0.5, max: 10.0, step: 0.5 },
   { key: "waveSpeed", label: "wave speed", min: 0, max: 1.0, step: 0.05 },
-  // { key: "graticuleStep", label: "graticule step", min: 5, max: 60, step: 5 },
-  // { key: "lineWidth", label: "line width", min: 0.25, max: 3.0, step: 0.25 },
 ];
 
 interface Props {
   params: MapParams;
-  onChange: (key: keyof MapParams, value: number) => void;
-  onToggleBool: (key: keyof MapParams) => void;
+  onChange: (key: NumericParamKey, value: number) => void;
+  onToggleBool: (key: "showGraticule") => void;
   freeDrift: boolean;
   onToggleFreeDrift: () => void;
 }
 
 export default function SliderPanel({ params, onChange, onToggleBool, freeDrift, onToggleFreeDrift }: Props) {
+  const idPrefix = useId();
   return (
     <div className="slider-panel">
       <div className="slider-grid">
         {sliders.map((s) => (
           <div key={s.key} className="slider-row">
-            <label className="slider-label">{s.label}</label>
+            <label className="slider-label" htmlFor={`${idPrefix}-${s.key}`}>
+              {s.label}
+            </label>
             <input
+              id={`${idPrefix}-${s.key}`}
               type="range"
               min={s.min}
               max={s.max}
@@ -60,7 +64,7 @@ export default function SliderPanel({ params, onChange, onToggleBool, freeDrift,
           className={`slide-toggle${params.showGraticule ? " on" : ""}`}
           onClick={() => onToggleBool("showGraticule")}
           role="switch"
-          aria-checked={params.showGraticule as boolean}
+          aria-checked={params.showGraticule}
         >
           <span className="slide-toggle-knob" />
         </button>

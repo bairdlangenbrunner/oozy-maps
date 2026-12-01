@@ -1,35 +1,10 @@
-import { createNoise4D } from "simplex-noise";
 import * as d3 from "d3-geo";
-import type { GeoProjection } from "d3-geo";
-
-const noiseLon = createNoise4D();
-const noiseLat = createNoise4D();
+import type { GeoContext, GeoProjection } from "d3-geo";
+import { displacement, type WarpLoop } from "./noise";
+import { makeGraticule } from "../data/projections";
+import type { MapParams, ProjectionDef } from "../types";
 
 const DEG2RAD = Math.PI / 180;
-
-/**
- * Sample displacement at a geographic point by converting to 3D cartesian
- * on the unit sphere, ensuring seamless wrapping at ±180° and poles.
- * Returns [dLon, dLat] displacement in degrees.
- */
-function displacement(
-  lon: number,
-  lat: number,
-  frequency: number,
-  amplitude: number,
-  time: number
-): [number, number] {
-  const λ = lon * DEG2RAD;
-  const φ = lat * DEG2RAD;
-  const cosφ = Math.cos(φ);
-  const x = cosφ * Math.cos(λ) * frequency;
-  const y = cosφ * Math.sin(λ) * frequency;
-  const z = Math.sin(φ) * frequency;
-
-  const dLon = noiseLon(x, y, z, time) * amplitude;
-  const dLat = noiseLat(x, y, z, time) * amplitude;
-  return [dLon, dLat];
-}
 
 /**
  * Generate a GeoJSON MultiLineString of graticule lines
@@ -40,7 +15,8 @@ export function wavyGraticule(
   amplitude: number,
   frequency: number,
   time: number,
-  conic: boolean
+  conic: boolean,
+  loop?: WarpLoop
 ): GeoJSON.MultiLineString {
   const lines: number[][][] = [];
   const resolution = 2;
@@ -48,12 +24,15 @@ export function wavyGraticule(
   const latMin = conic ? -80 : -90;
   const latMax = conic ? 84 : 90;
 
+  // Displaced latitudes must stay within ±90° — beyond that is not a valid
+  // spherical coordinate and projections emit NaN path segments.
+  const clampLat = (lat: number) => Math.max(-89.99, Math.min(89.99, lat));
+
   for (let lon = -180; lon < 180; lon += step) {
     const coords: number[][] = [];
     for (let lat = latMin; lat <= latMax; lat += resolution) {
-      const clampedLat = Math.min(lat, latMax);
-      const [dLon, dLat] = displacement(lon, clampedLat, frequency, amplitude, time);
-      coords.push([lon + dLon, clampedLat + dLat]);
+      const [dLon, dLat] = displacement(lon, lat, frequency, amplitude, time, loop);
+      coords.push([lon + dLon, clampLat(lat + dLat)]);
     }
     lines.push(coords);
   }
@@ -61,9 +40,8 @@ export function wavyGraticule(
   for (let lat = latMin; lat <= latMax; lat += step) {
     const coords: number[][] = [];
     for (let lon = -180; lon <= 180; lon += resolution) {
-      const clampedLon = Math.min(lon, 180);
-      const [dLon, dLat] = displacement(clampedLon, lat, frequency, amplitude, time);
-      coords.push([clampedLon + dLon, lat + dLat]);
+      const [dLon, dLat] = displacement(lon, lat, frequency, amplitude, time, loop);
+      coords.push([lon + dLon, clampLat(lat + dLat)]);
     }
     lines.push(coords);
   }
@@ -74,75 +52,121 @@ export function wavyGraticule(
   };
 }
 
-// ── Screen-space warped path via D3 context interception ────────────────────
-// Let D3 do all spherical clipping, antimeridian cutting, and resampling.
-// Then nudge each output screen-space point by: invert → displace → re-project.
-// This avoids all winding/fill issues because D3 already split the polygons correctly.
+/** The graticule to draw this frame: wavy while warping, plain otherwise, or none. */
+export function graticuleFor(
+  p: MapParams,
+  def: ProjectionDef,
+  time: number,
+  loop?: WarpLoop
+): GeoJSON.MultiLineString | null {
+  if (!p.showGraticule) return null;
+  return p.waveAmplitude > 0
+    ? wavyGraticule(p.graticuleStep, p.waveAmplitude, p.waveFrequency, time * p.waveSpeed, !!def.conic, loop)
+    : makeGraticule(def, p.graticuleStep);
+}
 
-class WarpContext {
+// ── Screen-space polygon warping ────────────────────────────────────────────
+// Let D3 handle all spherical geometry (clipping, winding, antimeridian
+// cutting, resampling) on the ORIGINAL polygon. Then displace each output
+// screen-space point: invert → displace in geo space → re-project.
+//
+// Canvas fills the displaced 2D path with the nonzero winding rule, which
+// fills solidly even when edges self-intersect — no flashing, no complement
+// fills, no broken topology.
+
+class CanvasWarpContext implements GeoContext {
+  private ctx: CanvasRenderingContext2D;
   private proj: GeoProjection;
   private freq: number;
   private amp: number;
   private time: number;
-  private parts: string[] = [];
+  private loop?: WarpLoop;
+  private maxDistSq: number;
 
-  constructor(proj: GeoProjection, amplitude: number, frequency: number, time: number) {
+  constructor(
+    ctx: CanvasRenderingContext2D,
+    proj: GeoProjection,
+    amplitude: number,
+    frequency: number,
+    time: number,
+    loop?: WarpLoop
+  ) {
+    this.ctx = ctx;
+    this.loop = loop;
     this.proj = proj;
     this.amp = amplitude;
     this.freq = frequency;
     this.time = time;
+    // Max screen-space displacement: adaptive to amplitude + projection scale.
+    // Prevents cross-boundary jumps (lobe gaps, projection edges) while allowing
+    // full warp within valid regions.
+    const maxDist = amplitude * DEG2RAD * proj.scale() * 2;
+    this.maxDistSq = maxDist * maxDist;
   }
 
   beginPath() {
-    this.parts = [];
+    this.ctx.beginPath();
   }
 
   moveTo(x: number, y: number) {
     const [wx, wy] = this._warp(x, y);
-    this.parts.push(`M${wx.toFixed(1)},${wy.toFixed(1)}`);
+    this.ctx.moveTo(wx, wy);
   }
 
   lineTo(x: number, y: number) {
     const [wx, wy] = this._warp(x, y);
-    this.parts.push(`L${wx.toFixed(1)},${wy.toFixed(1)}`);
+    this.ctx.lineTo(wx, wy);
   }
 
   closePath() {
-    this.parts.push("Z");
+    this.ctx.closePath();
   }
 
-  // arc is called for point symbols — not needed for polygons
-  arc() {}
+  arc(x: number, y: number, r: number, a0: number, a1: number, ccw?: boolean) {
+    this.ctx.arc(x, y, r, a0, a1, ccw);
+  }
 
   private _warp(x: number, y: number): [number, number] {
     const geo = this.proj.invert!([x, y]);
     if (!geo || isNaN(geo[0]) || isNaN(geo[1])) return [x, y];
     const [lon, lat] = geo;
-    const [dLon, dLat] = displacement(lon, lat, this.freq, this.amp, this.time);
+    const [dLon, dLat] = displacement(lon, lat, this.freq, this.amp, this.time, this.loop);
     const projected = this.proj([lon + dLon, Math.max(-89.99, Math.min(89.99, lat + dLat))]);
     if (!projected || isNaN(projected[0]) || isNaN(projected[1])) return [x, y];
+    // Clamp: if the warped point moved too far in screen space (crossed a
+    // lobe gap or projection boundary), scale the displacement down smoothly.
+    const dx = projected[0] - x;
+    const dy = projected[1] - y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > this.maxDistSq) {
+      const scale = Math.sqrt(this.maxDistSq / distSq);
+      return [x + dx * scale, y + dy * scale];
+    }
     return [projected[0], projected[1]];
-  }
-
-  toString(): string {
-    return this.parts.join("");
   }
 }
 
 /**
- * Render warped land by letting D3 handle all spherical geometry,
- * then displacing each output screen-space point.
- * Returns an SVG path string.
+ * Render warped land features onto a Canvas context, filling each feature
+ * separately (per-feature fill prevents artifacts on interrupted projections).
+ * D3 handles spherical clipping + polygon topology on the original geometry,
+ * then each output screen-space point is displaced. The warp context and path
+ * generator are built once and shared across all features.
  */
-export function warpedLandPath(
-  geojson: any,
+export function warpedLandCanvas(
+  features: GeoJSON.Feature[],
   amplitude: number,
   frequency: number,
   time: number,
-  projection: GeoProjection
-): string {
-  const ctx = new WarpContext(projection, amplitude, frequency, time);
-  const pathGen = d3.geoPath(projection).context(ctx as any);
-  pathGen(geojson);
-  return ctx.toString();
+  projection: GeoProjection,
+  ctx: CanvasRenderingContext2D,
+  loop?: WarpLoop
+): void {
+  const warpCtx = new CanvasWarpContext(ctx, projection, amplitude, frequency, time, loop);
+  const pathGen = d3.geoPath(projection, warpCtx);
+  for (const feat of features) {
+    ctx.beginPath();
+    pathGen(feat);
+    ctx.fill();
+  }
 }

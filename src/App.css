@@ -11,29 +11,63 @@
 }
 
 .title {
-  font-family: 'Instrument Serif', serif;
+  font-family: 'Sniglet', sans-serif;
   font-size: 28px;
-  font-weight: 400;
+  font-weight: 800;
+  line-height: 1.2;
   color: var(--text);
-  letter-spacing: -0.5px;
 }
 
+/* Projection dropdown: a row of name, gap, chevron, with the real <select>
+   stretched invisibly over it (see ProjectionPicker.tsx). The three spacing
+   knobs are independent: padding to the border on each side, and the gap
+   between the name and the chevron. */
 .projection-picker {
+  --picker-pad-x: 12px;
+  --picker-gap: 12px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--picker-gap);
+  padding: 6px var(--picker-pad-x);
   font-family: 'DM Mono', monospace;
   font-size: 13px;
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 6px 12px;
-  cursor: pointer;
-  outline: none;
   transition: border-color 0.15s;
 }
 
+/* Focus highlight for keyboard focus only: a mouse pick leaves the select
+   focused, and :focus-within would keep the border lit after choosing. */
 .projection-picker:hover,
-.projection-picker:focus {
+.projection-picker:has(select:focus-visible) {
   border-color: var(--accent);
+}
+
+.projection-picker:has(select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.projection-picker-label {
+  white-space: nowrap;
+}
+
+.projection-picker-chevron {
+  flex-shrink: 0;
+}
+
+.projection-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+  border: none;
 }
 
 .projection-picker optgroup {
@@ -48,6 +82,8 @@
 
 .canvas-container {
   position: relative;
+  display: flex;
+  justify-content: center;
   width: 100%;
   margin-bottom: 20px;
   overflow: hidden;
@@ -163,6 +199,51 @@
   background: var(--bg);
 }
 
+/* Color scheme row */
+.scheme-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 16px;
+}
+
+.scheme-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scheme-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  background: var(--surface);
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 10px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.scheme-option:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.scheme-option.on {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.scheme-swatch {
+  width: 28px;
+  height: 10px;
+  border-radius: 2px;
+}
+
 /* Controls */
 .controls {
   display: flex;
@@ -195,6 +276,12 @@
 }
 
 .control-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.control-btn:disabled {
+  cursor: default;
   border-color: var(--accent);
   color: var(--text);
 }

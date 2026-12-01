@@ -1,6 +1,7 @@
 import * as d3 from "d3-geo";
 import * as d3Proj from "d3-geo-projection";
-import type { ProjectionDef, ProjectionGroup } from "../types";
+import { geoInterruptedHomolosine } from "d3-geo-polygon";
+import type { MapParams, ProjectionDef, ProjectionGroup } from "../types";
 
 export const projectionGroups: ProjectionGroup[] = [
   {
@@ -47,7 +48,7 @@ export const projectionGroups: ProjectionGroup[] = [
       },
       {
         name: "interrupted goode homolosine",
-        fn: () => d3Proj.geoInterruptedHomolosine().precision(0.1),
+        fn: () => geoInterruptedHomolosine().precision(0.1),
       },
     ],
   },
@@ -130,3 +131,75 @@ export const allProjections: ProjectionDef[] = projectionGroups.flatMap(
 );
 
 export const defaultProjectionName = "interrupted goode homolosine";
+
+// Conic projections can't fit/outline the full sphere — use a bounded
+// graticule outline instead (matches the explicit clipExtent handling).
+export const CONIC_EXTENT: [[number, number], [number, number]] = [
+  [-180, -80],
+  [180, 84],
+];
+
+export function getFitObject(def: ProjectionDef): d3.GeoPermissibleObjects {
+  return def.conic
+    ? d3.geoGraticule().extent(CONIC_EXTENT).outline()
+    : ({ type: "Sphere" } as d3.GeoPermissibleObjects);
+}
+
+const zoomCache = new WeakMap<ProjectionDef, number>();
+
+/**
+ * How zoomed in a projection is compared with a whole-world map: the square
+ * root of the share of the globe it leaves out. Orthographic (one hemisphere)
+ * is about 1.41 and gnomonic (a 120° cap) 2; whole-world maps are 1.
+ */
+export function warpZoom(def: ProjectionDef): number {
+  const cached = zoomCache.get(def);
+  if (cached !== undefined) return cached;
+  // Unclipped projections report a clip angle of 0 (or NaN); 179.999 is d3's "whole sphere".
+  const angle = def.fn().clipAngle() || 180;
+  const solid = def.conic
+    ? d3.geoArea(getFitObject(def))
+    : angle < 179 ? 2 * Math.PI * (1 - Math.cos((angle * Math.PI) / 180)) : 4 * Math.PI;
+  const zoom = Math.sqrt((4 * Math.PI) / solid);
+  zoomCache.set(def, zoom);
+  return zoom;
+}
+
+/**
+ * Wave params scaled to what the projection shows, so zoomed-in projections
+ * get waves the same size on screen as a world map, with the same bend: finer
+ * by `warpZoom`, and smaller in degrees by the same amount.
+ */
+export function scaleWaves(p: MapParams, def: ProjectionDef): MapParams {
+  const z = warpZoom(def);
+  return z === 1 ? p : { ...p, waveFrequency: p.waveFrequency * z, waveAmplitude: p.waveAmplitude / z };
+}
+
+// Pixel height a projection needs when drawn at width `w` (fit plus margin).
+export function mapHeight(def: ProjectionDef, w: number): number {
+  const proj = def.fn();
+  const fitObject = getFitObject(def);
+  proj.fitWidth(w, fitObject);
+  const bounds = d3.geoPath(proj).bounds(fitObject);
+  return Math.max(Math.ceil(bounds[1][1] - bounds[0][1]) + MAP_HEIGHT_PAD, 100);
+}
+
+const MAP_HEIGHT_PAD = 8;
+const MIN_MAP_WIDTH = 200;
+
+/**
+ * Widest map that fits in maxW x maxH. Height grows linearly with width, so
+ * one sample at a reference width gives the projection's aspect ratio.
+ */
+export function fitMapWidth(def: ProjectionDef, maxW: number, maxH: number): number {
+  const ref = 1000;
+  const k = (mapHeight(def, ref) - MAP_HEIGHT_PAD) / ref;
+  const w = Math.floor((maxH - MAP_HEIGHT_PAD) / k);
+  return Math.min(maxW, Math.max(w, MIN_MAP_WIDTH));
+}
+
+export function makeGraticule(def: ProjectionDef, step: number): GeoJSON.MultiLineString {
+  const g = d3.geoGraticule().step([step, step]);
+  if (def.conic) g.extent(CONIC_EXTENT);
+  return g();
+}
