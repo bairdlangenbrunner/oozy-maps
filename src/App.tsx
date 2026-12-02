@@ -7,8 +7,10 @@ import SliderPanel from "./components/SliderPanel";
 import ColorSchemePicker from "./components/ColorSchemePicker";
 import { DEFAULT_SCHEME, getScheme, type ColorSchemeName } from "./lib/colorSchemes";
 import Controls from "./components/Controls";
+import HelpDialog from "./components/HelpDialog";
+import { useSwipeAway } from "./lib/useSwipeAway";
 import { allProjections, defaultProjectionName, fitMapWidth } from "./data/projections";
-import { DriftState, setNoiseSeed } from "./lib/noise";
+import { DEFAULT_JITTER, DriftState, setNoiseSeed } from "./lib/noise";
 import type { ExportKind } from "./lib/squareExport";
 import type { MapParams, NumericParamKey, Theme } from "./types";
 import "./App.css";
@@ -23,17 +25,13 @@ const defaultParams: MapParams = {
   // copies this rotation code into its lib/wander.ts. Change both together.
   wanderSpeed: 1.5,
   wanderAmount: 125,
-  noiseFrequency: 1.0,
-  noiseOctaves: 1,
-  noiseLacunarity: 2.0,
-  noisePersistence: 0.5,
+  // The default jitter reproduces the homepage's one octave and 0.3 s smoothing.
+  jitter: DEFAULT_JITTER,
   lonLatRatio: 1.5,
-  rotationSmoothing: 0.3,
   graticuleStep: 15,
   lineWidth: 1.25,
   waveAmplitude: 0,
   waveFrequency: 3.0,
-  waveSpeed: 0.3,
   showGraticule: true,
 };
 
@@ -205,6 +203,9 @@ export default function App() {
       // subtracted out, so shrinking the map doesn't change this number.
       const cs = getComputedStyle(app);
       const padding = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      // The map's box stretches to fill the spare height (see .canvas-container),
+      // so its whole height is left out, not just the map's; counting the
+      // stretch would shrink the map, which grows the stretch, and so on.
       const other =
         below.getBoundingClientRect().bottom -
         header.getBoundingClientRect().top -
@@ -237,28 +238,62 @@ export default function App() {
     drift.reset();
   }, [drift]);
 
+  // The phone layout's slider sheet; Escape closes it.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  useSwipeAway(sheetRef, closeSettings);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSettingsOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settingsOpen]);
+
+  // Sliders the user locked against randomize. Not saved in the URL.
+  const [locked, setLocked] = useState<ReadonlySet<NumericParamKey>>(() => new Set());
+  const toggleLock = useCallback((key: NumericParamKey) => {
+    setLocked((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }, []);
+
   const handleRandomize = useCallback(() => {
     setSeed(Math.floor(Math.random() * 1e9));
-    setParams((prev) => ({
-      ...prev,
+    // Any projection but the current one, so randomize always changes it.
+    setProjectionName((current) => {
+      const others = allProjections.filter((p) => p.name !== current);
+      return others[Math.floor(Math.random() * others.length)].name;
+    });
+    const fresh: Partial<Record<NumericParamKey, number>> = {
       wanderSpeed: +(Math.random() * 2).toFixed(2),
       wanderAmount: Math.round(5 + Math.random() * 175),
-      noiseFrequency: +(0.1 + Math.random() * 4.9).toFixed(1),
-      noiseOctaves: Math.ceil(Math.random() * 6),
-      noiseLacunarity: +(1 + Math.random() * 3).toFixed(1),
-      noisePersistence: +(0.1 + Math.random() * 0.8).toFixed(2),
+      jitter: +Math.random().toFixed(2),
       lonLatRatio: +(0.2 + Math.random() * 4.8).toFixed(1),
       waveAmplitude: +(Math.random() * 8).toFixed(1),
       waveFrequency: +(0.5 + Math.random() * 9.5).toFixed(1),
-      waveSpeed: +(Math.random() * 1.0).toFixed(2),
-    }));
-  }, []);
+    };
+    // Locked sliders keep their values.
+    for (const k of locked) delete fresh[k];
+    setParams((prev) => ({ ...prev, ...fresh }));
+  }, [locked]);
 
   return (
     <div className="app" ref={appRef}>
       <div className="header" ref={headerRef}>
         <h1 className="title">oozy maps</h1>
-        <ProjectionPicker value={projectionName} onChange={setProjectionName} />
+        <div className="header-buttons">
+          <HelpDialog />
+          <button
+            className="theme-toggle"
+            onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+            aria-label={theme === "light" ? "switch to dark mode" : "switch to light mode"}
+          >
+            {theme === "light" ? "☾" : "☀"}
+          </button>
+        </div>
       </div>
       <div className="canvas-container" ref={containerRef}>
         <MapView
@@ -274,10 +309,27 @@ export default function App() {
           drift={drift}
         />
       </div>
-      <div ref={belowRef}>
+      <div className="below" ref={belowRef}>
+        {/* On phones the sliders live in a bottom sheet, opened by the "ooze
+            controls" button, so the map keeps most of the screen. On wider
+            screens the sheet is just an ordinary block and the extra bits are
+            hidden. */}
+        <button className="control-btn mobile-only ooze-btn" onClick={() => setSettingsOpen(true)}>
+          ooze controls
+        </button>
+        {settingsOpen && <div className="settings-backdrop" onClick={() => setSettingsOpen(false)} />}
+        <div ref={sheetRef} className={`settings-sheet${settingsOpen ? " open" : ""}`} aria-label="ooze controls">
+          <div className="settings-sheet-header">
+            <span>ooze controls</span>
+            <button className="help-close" onClick={() => setSettingsOpen(false)} aria-label="close ooze controls">
+              ×
+            </button>
+          </div>
         <SliderPanel
           params={params}
           onChange={handleParamChange}
+          locked={locked}
+          onToggleLock={toggleLock}
           onToggleBool={(key) =>
             setParams((prev) => ({ ...prev, [key]: !prev[key] }))
           }
@@ -289,6 +341,12 @@ export default function App() {
             });
           }}
         />
+        </div>
+        {/* Same label-then-control layout as the colors and actions rows. */}
+        <div className="scheme-row">
+          <span className="slider-label">projection</span>
+          <ProjectionPicker value={projectionName} onChange={setProjectionName} />
+        </div>
         <ColorSchemePicker value={colors} theme={theme} onChange={setColors} />
         <Controls
           paused={paused}
@@ -309,13 +367,6 @@ export default function App() {
           }}
         />
       </div>
-      <button
-        className="theme-toggle"
-        onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
-        aria-label={theme === "light" ? "switch to dark mode" : "switch to light mode"}
-      >
-        {theme === "light" ? "☾" : "☀"}
-      </button>
     </div>
   );
 }

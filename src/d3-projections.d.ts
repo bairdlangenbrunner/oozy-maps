@@ -27,11 +27,31 @@ declare module "d3-geo-projection" {
   export function geoLoximuthal(): GeoProjection;
   export function geoPolyconic(): GeoProjection;
   export function geoBottomley(): GeoProjection;
+  export function geoBonne(): GeoProjection & { parallel(p: number): GeoProjection };
+  export function geoHill(): GeoProjection;
+  export function geoNicolosi(): GeoProjection;
+  export function geoInterruptedMollweide(): GeoProjection;
+  export function geoInterruptedBoggs(): GeoProjection;
+  export function geoInterruptedMollweideHemispheres(): GeoProjection;
+  export function geoInterruptedSinuMollweide(): GeoProjection;
+  export function geoMiller(): GeoProjection;
+  export function geoTimes(): GeoProjection;
+  export function geoCraig(): GeoProjection;
+  export function geoHyperelliptical(): GeoProjection;
+  export function geoFahey(): GeoProjection;
+  export function geoLarrivee(): GeoProjection;
+  export function geoBertin1953(): GeoProjection;
+  export function geoWagner(): GeoProjection;
+  export function geoGinzburg8(): GeoProjection;
+  export function geoCylindricalEqualArea(): GeoProjection & { parallel(p: number): GeoProjection };
+  export function geoInterruptedSinusoidal(): GeoProjection;
+  export function geoGuyou(): GeoProjection;
 }
 
 declare module "d3-geo-polygon" {
   import type { GeoProjection } from "d3-geo";
   export function geoInterruptedHomolosine(): GeoProjection;
+  export function geoPolyhedralButterfly(): GeoProjection;
 }
 
 declare module "gifenc" {

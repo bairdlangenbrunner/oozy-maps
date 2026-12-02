@@ -1,7 +1,7 @@
 import * as d3 from "d3-geo";
-import { getFitObject } from "../data/projections";
+import { frameOutline } from "../data/projections";
 import { graticuleFor, warpedLandCanvas } from "./wavyGraticule";
-import type { WarpLoop } from "./noise";
+import { WAVE_SPEED, type WarpLoop } from "./noise";
 import type { MapParams, ProjectionDef } from "../types";
 
 export interface MapFeatures {
@@ -27,7 +27,7 @@ export function drawMap(
   warpLoop?: WarpLoop
 ): void {
   const path = d3.geoPath(proj, ctx);
-  const fitObject = getFitObject(def);
+  const fitObject = frameOutline(def, proj);
   const warping = p.waveAmplitude > 0;
   // 110m while warping (every vertex is re-projected each frame), 50m otherwise.
   const features = warping ? (world.low ?? world.high) : (world.high ?? world.low);
@@ -42,7 +42,7 @@ export function drawMap(
   ctx.fillStyle = ink;
   if (features) {
     if (warping) {
-      warpedLandCanvas(features, p.waveAmplitude, p.waveFrequency, time * p.waveSpeed, proj, ctx, warpLoop);
+      warpedLandCanvas(features, p.waveAmplitude, p.waveFrequency, time * WAVE_SPEED, proj, ctx, warpLoop);
     } else {
       for (const feat of features) {
         ctx.beginPath();
@@ -55,7 +55,7 @@ export function drawMap(
   ctx.strokeStyle = ink;
   ctx.lineWidth = lineWidth;
   ctx.lineJoin = "round";
-  const graticule = graticuleFor(p, def, time, warpLoop);
+  const graticule = graticuleFor(p, def, proj, time, warpLoop);
   if (graticule) {
     ctx.beginPath();
     path(graticule);

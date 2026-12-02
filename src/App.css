@@ -1,88 +1,94 @@
+/* A full-height column: title, map, then the sliders and controls. The map's
+   box takes the spare height and centers the map in it, so the controls sit
+   at the bottom of the window and the map fills the space above them. */
 .app {
-  padding: 20px 0 40px;
+  display: flex;
+  flex-direction: column;
+  /* 20px under the last row, matching the 20px above the title. */
+  padding: 0 0 calc(20px + env(safe-area-inset-bottom));
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
+/* Title on the left, the "?" and theme buttons on the right, on every
+   screen size. */
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  /* Same as the space under the last row (see .app). */
+  padding-top: 20px;
+  margin-bottom: 8px;
+}
+
+.header-buttons {
+  display: flex;
+  gap: 8px;
 }
 
 .title {
   font-family: 'Sniglet', sans-serif;
-  font-size: 28px;
+  font-size: 22px;
   font-weight: 800;
   line-height: 1.2;
-  color: var(--text);
-}
-
-/* Projection dropdown: a row of name, gap, chevron, with the real <select>
-   stretched invisibly over it (see ProjectionPicker.tsx). The three spacing
-   knobs are independent: padding to the border on each side, and the gap
-   between the name and the chevron. */
-.projection-picker {
-  --picker-pad-x: 12px;
-  --picker-gap: 12px;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--picker-gap);
-  padding: 6px var(--picker-pad-x);
-  font-family: 'DM Mono', monospace;
-  font-size: 13px;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  transition: border-color 0.15s;
-}
-
-/* Focus highlight for keyboard focus only: a mouse pick leaves the select
-   focused, and :focus-within would keep the border lit after choosing. */
-.projection-picker:hover,
-.projection-picker:has(select:focus-visible) {
-  border-color: var(--accent);
-}
-
-.projection-picker:has(select:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.projection-picker-label {
+  color: var(--accent);
   white-space: nowrap;
 }
 
-.projection-picker-chevron {
+/* The projection button: an action button showing the current name. */
+.projection-btn {
+  max-width: 100%;
+}
+
+.projection-btn-label {
+  display: block;
+  /* Lets a long name shrink to an ellipsis beside the outline drawing. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The projection popup reuses the help popup's look but isn't draggable. */
+.picker-dialog {
+  cursor: default;
+}
+
+.picker-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A small drawing of the projection's outline (or a color swatch), then the name. */
+.picker-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.outline-thumb {
   flex-shrink: 0;
 }
 
-.projection-picker select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  font: inherit;
-  border: none;
+/* On the page's button, keep the drawing from making it taller than the
+   other buttons in the controls. */
+.projection-btn .outline-thumb {
+  margin: -2px 0;
 }
 
-.projection-picker optgroup {
-  color: var(--text-dim);
-  font-style: normal;
-}
-
-.projection-picker option {
-  color: var(--text);
-  background: var(--surface);
+.outline-thumb path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  stroke-linejoin: round;
 }
 
 .canvas-container {
   position: relative;
+  flex: 1;
   display: flex;
+  align-items: center;
   justify-content: center;
   width: 100%;
   margin-bottom: 20px;
@@ -96,13 +102,126 @@
 
 .slider-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, ...) lets the columns shrink below their content's width, so
+     the sliders narrow instead of pushing the page wider than the window. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px 24px;
 }
 
 @media (max-width: 640px) {
   .slider-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ── Slider sheet ──────────────────────────────────────────────────────────
+   On wide screens the sheet is an ordinary block and its header, backdrop,
+   and the "sliders" button are hidden. On phones the sliders slide up from
+   the bottom over the lower part of the screen, leaving the map in view
+   above so changes can be watched while dragging. */
+.settings-sheet-header,
+.settings-backdrop,
+.mobile-only {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .mobile-only {
+    display: inline-block;
+  }
+
+  /* Its own line, above the projection row. */
+  .ooze-btn {
+    display: block;
+    margin-bottom: 8px;
+  }
+
+  .settings-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.15);
+    transform: translateY(100%);
+    visibility: hidden;
+    transition: transform 0.25s ease, visibility 0s linear 0.25s;
+  }
+
+  .settings-sheet.open {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.25s ease;
+  }
+
+  /* Following a finger (see useSwipeAway): no lag. */
+  .settings-sheet.dragging {
+    transition: none;
+  }
+
+  .settings-sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    font-size: 13px;
+  }
+
+  /* Clear, so the map stays fully visible; a tap on it closes the sheet. */
+  .settings-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+  }
+
+  .settings-sheet .slider-panel {
+    margin-bottom: 0;
+  }
+
+  /* Narrow screens: each label on its own line, with its buttons on the line
+     below in a wrapping flex box that starts at the label's left edge. */
+  /* .below raises specificity over the base .scheme-row/.controls rules,
+     which come later in the file and would center the labels. */
+  .below .scheme-row,
+  .below .controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .scheme-row .slider-label,
+  .controls .slider-label {
+    width: auto;
+  }
+
+  .controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .scheme-row > .projection-btn {
+    align-self: flex-start;
+  }
+
+  .slider-label {
+    width: 110px;
+  }
+
+  .canvas-container {
+    margin-bottom: 12px;
+  }
+
+  .canvas-container {
+    margin-bottom: 12px;
   }
 }
 
@@ -121,6 +240,9 @@
 
 .slider-row input[type="range"] {
   flex: 1;
+  /* Range inputs have a built-in minimum width; without this they push the
+     slider grid wider than the window at medium sizes. */
+  min-width: 0;
   height: 4px;
   -webkit-appearance: none;
   appearance: none;
@@ -149,6 +271,34 @@
   border: none;
 }
 
+/* Padlock after each slider: faint when open, full ink when locked. */
+.lock-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-dim);
+  opacity: 0.5;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.lock-btn:hover,
+.lock-btn:focus-visible {
+  opacity: 1;
+}
+
+.lock-btn.on {
+  color: var(--text);
+  opacity: 1;
+}
+
 .slider-value {
   width: 48px;
   text-align: right;
@@ -163,6 +313,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.toggle-grid {
   margin-top: 12px;
 }
 
@@ -204,57 +357,30 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 12px 0 16px;
-}
-
-.scheme-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.scheme-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-family: 'DM Mono', monospace;
-  font-size: 12px;
-  background: var(--surface);
-  color: var(--text-dim);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 5px 10px;
-  cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
-}
-
-.scheme-option:hover {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-.scheme-option.on {
-  border-color: var(--accent);
-  color: var(--text);
+  margin-bottom: 8px;
 }
 
 .scheme-swatch {
-  width: 28px;
+  flex-shrink: 0;
+  /* Same width as the projection outline drawing (THUMB_W), so the names in
+     the projection and colors buttons start at the same place. */
+  width: 30px;
   height: 10px;
   border-radius: 2px;
 }
 
 /* Controls */
+/* Same shape as .scheme-row so the buttons line up under the color swatches. */
 .controls {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  gap: 10px;
 }
 
 .controls-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -275,7 +401,8 @@
   text-align: center;
 }
 
-.control-btn:hover {
+.control-btn:hover,
+.control-btn.on {
   border-color: var(--accent);
   color: var(--text);
 }
@@ -291,10 +418,8 @@
   color: var(--text);
 }
 
+/* The "?" and theme buttons, in a row of their own under the actions. */
 .theme-toggle {
-  position: fixed;
-  bottom: 16px;
-  right: 16px;
   width: 36px;
   height: 36px;
   border-radius: 50%;
@@ -312,4 +437,130 @@
 
 .theme-toggle:hover {
   border-color: var(--accent);
+}
+
+/* The "?" sits just left of the theme toggle and shares its look. */
+.help-toggle {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s;
+  line-height: 1;
+}
+
+.help-toggle:hover {
+  border-color: var(--accent);
+}
+
+/* The global `* { margin: 0 }` reset undoes the browser's dialog centering;
+   inset 0 plus auto margins put it back in the middle of the screen. */
+.help-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  /* Its own scroll container, which useSwipeAway checks before swiping. */
+  overflow-y: auto;
+  padding: 0;
+  cursor: grab;
+  transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+}
+
+/* While held, follow the pointer exactly and don't select text. */
+.help-dialog.dragging {
+  cursor: grabbing;
+  transition: none;
+  user-select: none;
+}
+
+.help-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.help-body {
+  padding: 20px 24px 24px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.help-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.help-header h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.help-close {
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.help-close:hover {
+  color: var(--text);
+}
+
+.help-intro {
+  color: var(--text-dim);
+}
+
+.help-body h3 {
+  margin: 18px 0 6px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 4px;
+}
+
+.help-body dl {
+  margin: 0;
+}
+
+.help-entry {
+  display: grid;
+  grid-template-columns: 9.5em 1fr;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.help-entry dt {
+  color: var(--text);
+}
+
+.help-entry dd {
+  margin: 0;
+  color: var(--text-dim);
+}
+
+@media (max-width: 480px) {
+  .help-entry {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* The colors popup starts with the default button, which has no heading above it. */
+.picker-dialog .help-header + section > .picker-options:first-child {
+  margin-top: 12px;
 }

@@ -1,7 +1,7 @@
 import { GIFEncoder, quantize, applyPalette } from "gifenc";
 import { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, canEncodeVideo } from "mediabunny";
 import { getFitObject, scaleWaves } from "../data/projections";
-import { getLoopWanderRotation, type RotationSpring, type WarpLoop } from "./noise";
+import { getLoopWanderRotation, WAVE_SPEED, wanderShape, type RotationSpring, type WarpLoop } from "./noise";
 import { drawMap } from "./drawMap";
 import { TieDye, type ColorScheme } from "./colorSchemes";
 import type { MapParams, ProjectionDef, Theme } from "../types";
@@ -77,20 +77,21 @@ async function renderLoop(
 
   const dt = 1 / fps;
   const frames = Math.round(EXPORT_SECONDS * fps);
+  const w = wanderShape(p.jitter);
   const target = (i: number) =>
-    getLoopWanderRotation(i / frames, o.startTime, EXPORT_SECONDS, p.wanderSpeed, p.wanderAmount, p.noiseFrequency, p.noiseOctaves, p.noiseLacunarity, p.noisePersistence, p.lonLatRatio);
+    getLoopWanderRotation(i / frames, o.startTime, EXPORT_SECONDS, p.wanderSpeed, p.wanderAmount, w.frequency, w.octaves, w.lacunarity, w.persistence, p.lonLatRatio);
   const wp = scaleWaves(p, o.projectionDef);
-  const warpLoop: WarpLoop ={ start: o.startTime * p.waveSpeed, period: EXPORT_SECONDS * p.waveSpeed };
+  const warpLoop: WarpLoop = { start: o.startTime * WAVE_SPEED, period: EXPORT_SECONDS * WAVE_SPEED };
 
   // Run the smoothing spring around the loop once first, so its lag is
   // already settled and the end meets the start without a hitch.
   const spring = o.spring;
   spring.snap(target(0));
-  for (let i = 1; i <= frames; i++) spring.step(target(i % frames), dt, p.rotationSmoothing);
+  for (let i = 1; i <= frames; i++) spring.step(target(i % frames), dt, w.smoothing);
 
   for (let i = 0; i < frames; i++) {
     const t = o.startTime + i * dt;
-    const [lon, lat] = i === 0 ? spring.hold(target(0)) : spring.step(target(i), dt, p.rotationSmoothing);
+    const [lon, lat] = i === 0 ? spring.hold(target(0)) : spring.step(target(i), dt, w.smoothing);
     proj.rotate([lon, lat, 0]);
 
     lctx.clearRect(0, 0, size, size);

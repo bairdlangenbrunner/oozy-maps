@@ -14,17 +14,13 @@ export interface ProjectionGroup {
 export interface MapParams {
   wanderSpeed: number;
   wanderAmount: number;
-  noiseFrequency: number;
-  noiseOctaves: number;
-  noiseLacunarity: number;
-  noisePersistence: number;
+  /** 0 to 1; stands for the wander noise octaves and smoothing (see wanderShape). */
+  jitter: number;
   lonLatRatio: number;
-  rotationSmoothing: number;
   graticuleStep: number;
   lineWidth: number;
   waveAmplitude: number;
   waveFrequency: number;
-  waveSpeed: number;
   showGraticule: boolean;
 }
 

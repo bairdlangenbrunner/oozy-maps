@@ -24,7 +24,10 @@ export default function Controls({
     </button>
   );
   return (
+    // Laid out like the colors row: a fixed-width label, then the buttons, so
+    // both rows of buttons start at the same left edge.
     <div className="controls">
+      <span className="slider-label">actions</span>
       <div className="controls-row">
         <button className="control-btn pause-play-btn" onClick={onTogglePause}>
           {paused ? "play" : "pause"}

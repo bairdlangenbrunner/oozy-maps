@@ -1,14 +1,14 @@
 import * as d3 from "d3-geo";
 import type { GeoContext, GeoProjection } from "d3-geo";
-import { displacement, type WarpLoop } from "./noise";
+import { warpPoint, WAVE_SPEED, type WarpLoop } from "./noise";
 import { makeGraticule } from "../data/projections";
 import type { MapParams, ProjectionDef } from "../types";
 
 const DEG2RAD = Math.PI / 180;
 
 /**
- * Generate a GeoJSON MultiLineString of graticule lines
- * where each point is displaced by a coherent noise field on the sphere.
+ * Generate a GeoJSON MultiLineString of graticule lines where each point is
+ * displaced by the screen-fixed wave field (see warpPoint).
  */
 export function wavyGraticule(
   step: number,
@@ -16,6 +16,7 @@ export function wavyGraticule(
   frequency: number,
   time: number,
   conic: boolean,
+  rotation: d3.GeoRotation,
   loop?: WarpLoop
 ): GeoJSON.MultiLineString {
   const lines: number[][][] = [];
@@ -23,26 +24,17 @@ export function wavyGraticule(
 
   const latMin = conic ? -80 : -90;
   const latMax = conic ? 84 : 90;
-
-  // Displaced latitudes must stay within ±90° — beyond that is not a valid
-  // spherical coordinate and projections emit NaN path segments.
-  const clampLat = (lat: number) => Math.max(-89.99, Math.min(89.99, lat));
+  const warp = (lon: number, lat: number) => warpPoint(lon, lat, rotation, frequency, amplitude, time, loop);
 
   for (let lon = -180; lon < 180; lon += step) {
     const coords: number[][] = [];
-    for (let lat = latMin; lat <= latMax; lat += resolution) {
-      const [dLon, dLat] = displacement(lon, lat, frequency, amplitude, time, loop);
-      coords.push([lon + dLon, clampLat(lat + dLat)]);
-    }
+    for (let lat = latMin; lat <= latMax; lat += resolution) coords.push(warp(lon, lat));
     lines.push(coords);
   }
 
   for (let lat = latMin; lat <= latMax; lat += step) {
     const coords: number[][] = [];
-    for (let lon = -180; lon <= 180; lon += resolution) {
-      const [dLon, dLat] = displacement(lon, lat, frequency, amplitude, time, loop);
-      coords.push([lon + dLon, clampLat(lat + dLat)]);
-    }
+    for (let lon = -180; lon <= 180; lon += resolution) coords.push(warp(lon, lat));
     lines.push(coords);
   }
 
@@ -56,12 +48,13 @@ export function wavyGraticule(
 export function graticuleFor(
   p: MapParams,
   def: ProjectionDef,
+  proj: GeoProjection,
   time: number,
   loop?: WarpLoop
 ): GeoJSON.MultiLineString | null {
   if (!p.showGraticule) return null;
   return p.waveAmplitude > 0
-    ? wavyGraticule(p.graticuleStep, p.waveAmplitude, p.waveFrequency, time * p.waveSpeed, !!def.conic, loop)
+    ? wavyGraticule(p.graticuleStep, p.waveAmplitude, p.waveFrequency, time * WAVE_SPEED, !!def.conic, d3.geoRotation(proj.rotate()), loop)
     : makeGraticule(def, p.graticuleStep);
 }
 
@@ -77,6 +70,7 @@ export function graticuleFor(
 class CanvasWarpContext implements GeoContext {
   private ctx: CanvasRenderingContext2D;
   private proj: GeoProjection;
+  private rotation: d3.GeoRotation;
   private freq: number;
   private amp: number;
   private time: number;
@@ -94,6 +88,7 @@ class CanvasWarpContext implements GeoContext {
     this.ctx = ctx;
     this.loop = loop;
     this.proj = proj;
+    this.rotation = d3.geoRotation(proj.rotate());
     this.amp = amplitude;
     this.freq = frequency;
     this.time = time;
@@ -127,11 +122,26 @@ class CanvasWarpContext implements GeoContext {
   }
 
   private _warp(x: number, y: number): [number, number] {
-    const geo = this.proj.invert!([x, y]);
+    let geo = this.proj.invert!([x, y]);
     if (!geo || isNaN(geo[0]) || isNaN(geo[1])) return [x, y];
-    const [lon, lat] = geo;
-    const [dLon, dLat] = displacement(lon, lat, this.freq, this.amp, this.time, this.loop);
-    const projected = this.proj([lon + dLon, Math.max(-89.99, Math.min(89.99, lat + dLat))]);
+    // The map's left and right edges are the seam at ±180° in the rotated
+    // frame. A point on the edge can invert to either side of it, so take the
+    // side that projects back to where the point actually is.
+    const v = this.rotation(geo);
+    if (Math.abs(v[0]) > 179) {
+      const alt = this.rotation.invert([-v[0], v[1]]);
+      if (screenDistSq(this.proj(alt), x, y) < screenDistSq(this.proj(geo), x, y)) geo = alt;
+    }
+    let warped = warpPoint(geo[0], geo[1], this.rotation, this.freq, this.amp, this.time, this.loop);
+    // A wave that pushes a point across the seam would send it to the far edge
+    // of the map; the screen clamp below then left it as a spike pointing
+    // inward. Keep it on its own side, sliding along the edge instead.
+    const side = this.rotation(geo)[0];
+    const w = this.rotation(warped);
+    if (Math.abs(side) > 90 && Math.sign(w[0]) !== Math.sign(side)) {
+      warped = this.rotation.invert([Math.sign(side) * (180 - 1e-6), w[1]]);
+    }
+    const projected = this.proj(warped);
     if (!projected || isNaN(projected[0]) || isNaN(projected[1])) return [x, y];
     // Clamp: if the warped point moved too far in screen space (crossed a
     // lobe gap or projection boundary), scale the displacement down smoothly.
@@ -144,6 +154,11 @@ class CanvasWarpContext implements GeoContext {
     }
     return [projected[0], projected[1]];
   }
+}
+
+function screenDistSq(p: [number, number] | null, x: number, y: number): number {
+  if (!p || isNaN(p[0]) || isNaN(p[1])) return Infinity;
+  return (p[0] - x) ** 2 + (p[1] - y) ** 2;
 }
 
 /**

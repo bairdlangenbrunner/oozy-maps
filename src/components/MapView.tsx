@@ -7,7 +7,7 @@ import {
   type Ref,
 } from "react";
 import * as d3 from "d3-geo";
-import { getWanderRotation, RotationSpring, type DriftState } from "../lib/noise";
+import { getWanderRotation, RotationSpring, wanderShape, type DriftState } from "../lib/noise";
 import { exportGIF, exportMP4, type ExportKind } from "../lib/squareExport";
 import { drawMap, type MapFeatures } from "../lib/drawMap";
 import { TieDye, type ColorScheme } from "../lib/colorSchemes";
@@ -178,14 +178,15 @@ export default function MapView({
         needsRedrawRef.current = false;
         const p = s.params;
         const t = timeRef.current;
+        const w = wanderShape(p.jitter);
         const target = s.freeDrift
-          ? drift.rotation(t, p.wanderSpeed, p.wanderAmount, p.noiseFrequency, p.noiseOctaves, p.noiseLacunarity, p.noisePersistence, p.lonLatRatio)
-          : getWanderRotation(t, p.wanderSpeed, p.wanderAmount, p.noiseFrequency, p.noiseOctaves, p.noiseLacunarity, p.noisePersistence, p.lonLatRatio);
+          ? drift.rotation(t, p.wanderSpeed, p.wanderAmount, w.frequency, w.octaves, w.lacunarity, w.persistence, p.lonLatRatio)
+          : getWanderRotation(t, p.wanderSpeed, p.wanderAmount, w.frequency, w.octaves, w.lacunarity, w.persistence, p.lonLatRatio);
 
         // The noise only sets a target; a spring eases the rotation toward it.
         const spring = (springRef.current ??= new RotationSpring());
         const [lon, lat] = advanced
-          ? spring.step(target, dt, p.rotationSmoothing)
+          ? spring.step(target, dt, w.smoothing)
           : spring.hold(target);
 
         proj.rotate([lon, lat, 0]);

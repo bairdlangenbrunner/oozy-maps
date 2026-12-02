@@ -1,5 +1,5 @@
-import type * as d3 from "d3-geo";
-import { displacement, dyeNoise4D, type WarpLoop } from "./noise";
+import { geoRotation, type GeoProjection } from "d3-geo";
+import { displacement, dyeNoise4D, warpPoint, WAVE_SPEED, type WarpLoop } from "./noise";
 import type { MapParams, Theme } from "../types";
 
 // Color schemes. "default" is the plain one-color ink. The others paint
@@ -8,7 +8,7 @@ import type { MapParams, Theme } from "../types";
 // noise pattern on the sphere, so they turn with the projection, bend with the
 // same wave warp as the land and lines, and slosh a little further on top of it.
 
-export type ColorSchemeName = "default" | "earth" | "psychedelic" | "magma";
+export type ColorSchemeName = "default" | "earth" | "psychedelic" | "oil" | "blueprint" | "sunset" | "lava" | "moss" | "bruise" | "oldmap" | "magma" | "pastels" | "neapolitan" | "cmyk" | "rgb" | "gop" | "agate" | "topo";
 
 interface Ramp {
   stops: string[];
@@ -38,9 +38,11 @@ export const COLOR_SCHEMES: ColorScheme[] = [
   {
     name: "earth",
     label: "earth tones",
+    // Pastel rust, ochre, olive, and green, ending in a dusty sea blue. One set
+    // for both themes so the map looks the same on light and dark paper.
     ramp: {
-      light: { stops: ["#7a3e22", "#a8572b", "#c4863a", "#8f8a3c", "#5f7342", "#3f5a4a"] },
-      dark: { stops: ["#c26a3d", "#d9944e", "#e3bd6e", "#b5b15e", "#8fa56a", "#6f9483"] },
+      light: { stops: ["#b87e64", "#ce946a", "#d9b072", "#b3b075", "#729f62", "#78988a", "#3b6594"] },
+      dark: { stops: ["#b87e64", "#ce946a", "#d9b072", "#b3b075", "#729f62", "#78988a", "#3b6594"] },
     },
   },
   {
@@ -51,21 +53,165 @@ export const COLOR_SCHEMES: ColorScheme[] = [
     // are deepened so thin lines still show.
     ramp: {
       light: {
-        stops: ["#f0c200", "#ff4668", "#b3269e", "#208cca", "#1cc4ab"],
+        stops: ["#c59f00", "#d13955", "#931f82", "#1a73a6", "#17a18c"],
         cyclic: true,
       },
       dark: {
-        stops: ["#ffd92e", "#ff4668", "#b3269e", "#208cca", "#25e1c6"],
+        stops: ["#d1b226", "#d13955", "#931f82", "#1a73a6", "#1eb8a2"],
         cyclic: true,
       },
     },
     stripes: 1.1,
   },
   {
+    name: "oil",
+    label: "oil slick",
+    // The sheen of oil on water, blended all the way around: deep teal, violet,
+    // magenta, bronze, green. Mid-dark and saturated, so one set reads on both
+    // papers.
+    ramp: {
+      light: { stops: ["#0f6e7c", "#5b3fb0", "#b0308f", "#b07a2a", "#3f8f55"], cyclic: true },
+      dark: { stops: ["#17909f", "#7557d4", "#cc3fa8", "#c4913a", "#4fae6a"], cyclic: true },
+    },
+    stripes: 1.1,
+  },
+  {
+    name: "blueprint",
+    label: "blueprint",
+    // A cyanotype: navy through to cyan. Each theme drops the end that would
+    // vanish into its paper.
+    ramp: {
+      light: { stops: ["#12284f", "#1b3f7a", "#2459a3", "#2f78c2", "#3a98cf"] },
+      dark: { stops: ["#2a5fae", "#357fca", "#48a0dc", "#6fc0e8", "#a5def2"] },
+    },
+  },
+  {
+    name: "sunset",
+    label: "sunset",
+    // Indigo, plum, and coral up to a warm peach, deepened on light paper.
+    ramp: {
+      light: { stops: ["#2b2a6b", "#6a2f7d", "#a8386f", "#d2553f", "#d98a3d"] },
+      dark: { stops: ["#4a48a8", "#8a45a0", "#c9508a", "#f0745c", "#f7b97c"] },
+    },
+  },
+  {
+    name: "lava",
+    label: "lava lamp",
+    // Hot orange, pink, and deep purple blobs, blended all the way around.
+    ramp: {
+      light: { stops: ["#e8590c", "#e0245e", "#8e1f9c", "#4a1a78", "#c2255c"], cyclic: true },
+      dark: { stops: ["#ff7a1f", "#ff3d77", "#b13cc4", "#6a30b0", "#e83e7a"], cyclic: true },
+    },
+    stripes: 0.8,
+  },
+  {
+    name: "moss",
+    label: "moss",
+    // Forest green through fern to a lichen yellow-green. Each theme drops the
+    // end that would vanish into its paper.
+    ramp: {
+      light: { stops: ["#1f3d2a", "#2f5c36", "#4a7a3c", "#6f9440", "#93a544"] },
+      dark: { stops: ["#3d7048", "#56904c", "#7aab52", "#a3c25c", "#cdd67a"] },
+    },
+  },
+  {
+    name: "bruise",
+    label: "bruise",
+    // Plum, slate blue, yellow-green, and mauve, blended all the way around.
+    ramp: {
+      light: { stops: ["#5a2a5e", "#48597f", "#8a8f3a", "#9a5f7a"], cyclic: true },
+      dark: { stops: ["#8a4a90", "#6f86b3", "#b3b85a", "#c184a2"], cyclic: true },
+    },
+  },
+  {
+    name: "oldmap",
+    label: "old map",
+    // An antique atlas: sepia, tan, and faded teal.
+    ramp: {
+      light: { stops: ["#6b4a2b", "#9a7445", "#b89b62", "#7f9a8a", "#4f7f85"] },
+      dark: { stops: ["#a87c4f", "#c9a574", "#dcc596", "#9dbdaa", "#6fa3a8"] },
+    },
+  },
+  {
     name: "magma",
     label: "magma",
     // Each theme drops the end of magma that would vanish into its background.
     ramp: { light: { stops: MAGMA.slice(0, 8) }, dark: { stops: MAGMA.slice(2) } },
+  },
+  {
+    name: "pastels",
+    label: "pastels",
+    // Pink, butter yellow, mint, lavender, and baby blue, blended all the way
+    // around; a little deeper on light paper so they don't wash out.
+    ramp: {
+      light: { stops: ["#e79ab5", "#e6c95a", "#86c9a0", "#b39ad6", "#83b8de"], cyclic: true },
+      dark: { stops: ["#f7b9cd", "#f7e59a", "#aee3c1", "#cdb8ee", "#a9d3f2"], cyclic: true },
+    },
+  },
+  // Flat stripes. Every scheme from here on uses `bands`; the picker lists them
+  // under their own heading.
+  {
+    name: "neapolitan",
+    label: "neapolitan",
+    // Chocolate, strawberry, and vanilla in flat stripes. The vanilla is
+    // toasted on light paper so it doesn't vanish; the seam is the paper's
+    // opposite, thin, like the line between scoops.
+    ramp: {
+      light: { stops: ["#5c3a28", "#d9728a", "#c9a66b"], bands: { seam: { color: "#3a2418", width: 0.04 } } },
+      dark: { stops: ["#8a5a3e", "#f08ca4", "#f3e3bd"], bands: { seam: { color: "#3a2418", width: 0.04 } } },
+    },
+    stripes: 0.9,
+  },
+  {
+    name: "cmyk",
+    label: "cmyk",
+    // The four printing inks. The black is charcoal on dark paper so it shows.
+    ramp: {
+      light: { stops: ["#00a3d7", "#d6247e", "#e3b900", "#1f1b16"], bands: { seam: { color: "#1c1b19", width: 0.04 } } },
+      dark: { stops: ["#1fb8ee", "#ec3f97", "#ffe11f", "#5a554d"], bands: { seam: { color: "#1c1b19", width: 0.04 } } },
+    },
+    stripes: 0.9,
+  },
+  {
+    name: "rgb",
+    label: "rgb",
+    // The three screen primaries.
+    ramp: {
+      light: { stops: ["#d62828", "#2e9e3f", "#2456c9"], bands: { seam: { color: "#1c1b19", width: 0.04 } } },
+      dark: { stops: ["#f04444", "#3fc257", "#4f7dee"], bands: { seam: { color: "#1c1b19", width: 0.04 } } },
+    },
+    stripes: 0.9,
+  },
+  {
+    name: "gop",
+    label: "gop",
+    // Green, orange, purple: the paint secondaries.
+    ramp: {
+      light: { stops: ["#2f9a48", "#e8730c", "#7b3aa8"], bands: { seam: { color: "#1c1b19", width: 0.04 } } },
+      dark: { stops: ["#45b862", "#ff8f2e", "#a05fd0"], bands: { seam: { color: "#1c1b19", width: 0.04 } } },
+    },
+    stripes: 0.9,
+  },
+  {
+    name: "agate",
+    label: "agate",
+    // A sliced stone: rust, cream, gray-blue, charcoal, and amber.
+    ramp: {
+      light: { stops: ["#a8502f", "#d6c29c", "#7d93a6", "#3b3a3d", "#c98a5a"], bands: { seam: { color: "#2a2422", width: 0.04 } } },
+      dark: { stops: ["#c0633d", "#eadfc8", "#93abc0", "#5d5c63", "#dba070"], bands: { seam: { color: "#2a2422", width: 0.04 } } },
+    },
+    stripes: 0.9,
+  },
+  {
+    name: "topo",
+    label: "topo",
+    // Elevation bands on a hiking map: greens, tans, browns, and snow, with the
+    // seams as contour lines.
+    ramp: {
+      light: { stops: ["#3f7d4a", "#7fa35a", "#c2ae6c", "#a9805a", "#7a5a45", "#d6cdbb"], bands: { seam: { color: "#3a2f26", width: 0.04 } } },
+      dark: { stops: ["#559a61", "#94b96d", "#d9c98c", "#bf9670", "#94705a", "#efe9df"], bands: { seam: { color: "#3a2f26", width: 0.04 } } },
+    },
+    stripes: 0.9,
   },
 ];
 
@@ -88,7 +234,9 @@ export function schemeGradient(scheme: ColorScheme, theme: Theme, ink: string): 
 
 // ── Lookup tables ───────────────────────────────────────────────────────────
 
-const LUT_SIZE = 256;
+// One lookup table is one full trip through the stripes: a wrapping ramp once
+// around, any other ramp there and back.
+const LUT_SIZE = 512;
 const lutCache = new Map<string, Uint8ClampedArray>();
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -116,7 +264,8 @@ function getLUT(scheme: ColorScheme, theme: Theme): Uint8ClampedArray {
   }
   const rgb = (cyclic ? [...stops, stops[0]] : stops).map(hexToRgb);
   for (let i = 0; i < LUT_SIZE; i++) {
-    const x = (i / (LUT_SIZE - 1)) * (rgb.length - 1);
+    const t = i / LUT_SIZE;
+    const x = (cyclic ? t : 1 - Math.abs(2 * t - 1)) * (rgb.length - 1);
     const j = Math.min(Math.floor(x), rgb.length - 2);
     const f = x - j;
     for (let c = 0; c < 3; c++) lut[i * 3 + c] = rgb[j][c] + (rgb[j + 1][c] - rgb[j][c]) * f;
@@ -156,6 +305,12 @@ const BANDS_FIELD_SCALE = 1;
 // Off-map grid points get filled from their neighbors this many times before
 // interpolating, so map edges aren't pulled toward a made-up value.
 const FILL_PASSES = 3;
+// Where the projection squeezes the globe (the outer rim of the conics, where
+// 20° of latitude is a few pixels deep), the field changes too fast for the
+// coarse grid and the interpolation turns the stripes into beads. Grid cells
+// whose neighbors differ by more than this many stripes are worked out point
+// by point at the tint image's resolution instead.
+const STEEP = 0.18;
 
 /** An export's loop, so the colors come back to where they started. */
 export interface DyeLoop {
@@ -182,7 +337,7 @@ export class TieDye {
     ctx: CanvasRenderingContext2D,
     width: number,
     height: number,
-    proj: d3.GeoProjection,
+    proj: GeoProjection,
     p: MapParams,
     time: number,
     scheme: ColorScheme,
@@ -194,12 +349,12 @@ export class TieDye {
     const gridScale = ramp.bands ? BANDS_GRID_SCALE : GRID_SCALE;
     const gw = Math.max(4, Math.round(width * gridScale));
     const gh = Math.max(4, Math.round(height * gridScale));
-    this.fillGrid(gw, gh, width, height, proj, p, time, scheme.stripes ?? DEFAULT_STRIPES, loop);
+    const sample = this.fillGrid(gw, gh, width, height, proj, p, time, scheme.stripes ?? DEFAULT_STRIPES, loop);
 
     const scale = ramp.bands ? BANDS_FIELD_SCALE : FIELD_SCALE;
     const fw = Math.max(8, Math.round(width * scale));
     const fh = Math.max(8, Math.round(height * scale));
-    this.paint(fw, fh, gw, gh, getLUT(scheme, theme), !!(ramp.cyclic || ramp.bands), !!ramp.bands);
+    this.paint(fw, fh, gw, gh, width, height, sample, getLUT(scheme, theme));
 
     ctx.save();
     ctx.globalCompositeOperation = "source-in";
@@ -209,52 +364,82 @@ export class TieDye {
     ctx.restore();
   }
 
-  /** Stripe position at each grid point, NaN where the point is off the map. */
-  private fillGrid(gw: number, gh: number, width: number, height: number, proj: d3.GeoProjection, p: MapParams, time: number, stripes: number, loop?: DyeLoop): void {
+  /**
+   * Stripe position at each grid point, NaN where the point is off the map.
+   * Returns the function that works out one point, for refining steep cells.
+   */
+  private fillGrid(gw: number, gh: number, width: number, height: number, proj: GeoProjection, p: MapParams, time: number, stripes: number, loop?: DyeLoop): (sx: number, sy: number) => number {
     if (this.grid.length !== gw * gh) this.grid = new Float32Array(gw * gh);
     const grid = this.grid;
     const warping = p.waveAmplitude > 0;
-    const warpLoop: WarpLoop | undefined = loop && { start: loop.startTime * p.waveSpeed, period: loop.seconds * p.waveSpeed };
+    const warpLoop: WarpLoop | undefined = loop && { start: loop.startTime * WAVE_SPEED, period: loop.seconds * WAVE_SPEED };
     const sloshLoop: WarpLoop | undefined = loop && { start: loop.startTime * SLOSH_SPEED + SLOSH_OFFSET, period: loop.seconds * SLOSH_SPEED };
     const sloshTime = time * SLOSH_SPEED + SLOSH_OFFSET;
     const invert = proj.invert!.bind(proj);
+    const rotation = geoRotation(proj.rotate());
+
+    const sample = (sx: number, sy: number): number => {
+      const geo = invert([sx, sy]);
+      // Off the map: no inverse, or one that doesn't project back here.
+      const back = geo && Number.isFinite(geo[0]) && Number.isFinite(geo[1]) ? proj(geo) : null;
+      if (!geo || !back || Math.abs(back[0] - sx) > 1 || Math.abs(back[1] - sy) > 1) return NaN;
+      let [lon, lat] = geo;
+      // What's drawn here was moved here by the land's wave warp; step back
+      // to where it came from so the colors ride along with it.
+      if (warping) {
+        [lon, lat] = warpPoint(lon, lat, rotation, p.waveFrequency, p.waveAmplitude, time * WAVE_SPEED, warpLoop, -1);
+      }
+      const [sLon, sLat] = displacement(lon, lat, SLOSH_FREQ, SLOSH_AMPLITUDE, sloshTime, sloshLoop);
+      lon += sLon;
+      lat = clampLat(lat + sLat);
+
+      // Pattern noise sampled on the unit sphere, so it's seamless everywhere.
+      const λ = (lon * Math.PI) / 180;
+      const φ = (lat * Math.PI) / 180;
+      const ux = Math.cos(φ) * Math.cos(λ);
+      const uy = Math.cos(φ) * Math.sin(λ);
+      const uz = Math.sin(φ);
+      const x = ux * PATTERN_FREQ;
+      const y = uy * PATTERN_FREQ;
+      const z = uz * PATTERN_FREQ;
+      const n = dyeNoise4D(x, y, z, 0) + 0.25 * dyeNoise4D(x * 2.3 + 7, y * 2.3, z * 2.3, 3.1);
+      const g = (ux * AXIS[0] + uy * AXIS[1] + uz * AXIS[2]) * GRADIENT;
+      return (g + n) * stripes;
+    };
 
     for (let gy = 0; gy < gh; gy++) {
       const sy = ((gy + 0.5) / gh) * height;
       for (let gx = 0; gx < gw; gx++) {
-        const sx = ((gx + 0.5) / gw) * width;
-        const i = gy * gw + gx;
-        const geo = invert([sx, sy]);
-        // Off the map: no inverse, or one that doesn't project back here.
-        const back = geo && Number.isFinite(geo[0]) && Number.isFinite(geo[1]) ? proj(geo) : null;
-        if (!geo || !back || Math.abs(back[0] - sx) > 1 || Math.abs(back[1] - sy) > 1) {
-          grid[i] = NaN;
-          continue;
-        }
-        let [lon, lat] = geo;
-        // What's drawn here was moved here by the land's wave warp; step back
-        // to where it came from so the colors ride along with it.
-        if (warping) {
-          const [dLon, dLat] = displacement(lon, lat, p.waveFrequency, p.waveAmplitude, time * p.waveSpeed, warpLoop);
-          lon -= dLon;
-          lat = clampLat(lat - dLat);
-        }
-        const [sLon, sLat] = displacement(lon, lat, SLOSH_FREQ, SLOSH_AMPLITUDE, sloshTime, sloshLoop);
-        lon += sLon;
-        lat = clampLat(lat + sLat);
+        grid[gy * gw + gx] = sample(((gx + 0.5) / gw) * width, sy);
+      }
+    }
+    this.markSteep(gw, gh);
+    return sample;
+  }
 
-        // Pattern noise sampled on the unit sphere, so it's seamless everywhere.
-        const λ = (lon * Math.PI) / 180;
-        const φ = (lat * Math.PI) / 180;
-        const ux = Math.cos(φ) * Math.cos(λ);
-        const uy = Math.cos(φ) * Math.sin(λ);
-        const uz = Math.sin(φ);
-        const x = ux * PATTERN_FREQ;
-        const y = uy * PATTERN_FREQ;
-        const z = uz * PATTERN_FREQ;
-        const n = dyeNoise4D(x, y, z, 0) + 0.25 * dyeNoise4D(x * 2.3 + 7, y * 2.3, z * 2.3, 3.1);
-        const g = (ux * AXIS[0] + uy * AXIS[1] + uz * AXIS[2]) * GRADIENT;
-        grid[i] = (g + n) * stripes;
+  private steep = new Uint8Array(0);
+
+  /** Flag grid cells where the field jumps between neighbors, and the cells around them. */
+  private markSteep(gw: number, gh: number): void {
+    if (this.steep.length !== gw * gh) this.steep = new Uint8Array(gw * gh);
+    const grid = this.grid;
+    const steep = this.steep;
+    steep.fill(0);
+    const mark = (gx: number, gy: number) => {
+      for (let y = Math.max(0, gy - 1); y <= Math.min(gh - 1, gy + 1); y++) {
+        for (let x = Math.max(0, gx - 1); x <= Math.min(gw - 1, gx + 1); x++) steep[y * gw + x] = 1;
+      }
+    };
+    for (let gy = 0; gy < gh; gy++) {
+      for (let gx = 0; gx < gw; gx++) {
+        const i = gy * gw + gx;
+        const v = grid[i];
+        // NaN compares false, so off-map neighbors never count as a jump.
+        if ((gx + 1 < gw && Math.abs(grid[i + 1] - v) > STEEP) || (gy + 1 < gh && Math.abs(grid[i + gw] - v) > STEEP)) {
+          mark(gx, gy);
+          if (gx + 1 < gw) mark(gx + 1, gy);
+          if (gy + 1 < gh) mark(gx, gy + 1);
+        }
       }
     }
   }
@@ -265,10 +450,9 @@ export class TieDye {
   /**
    * Interpolate the grid up to the tint image with Catmull-Rom cubics (smooth
    * band edges, unlike bilinear, which kinks them at every grid cell), then
-   * color it. Hard-edged bands are anti-aliased by averaging the ramp over the
-   * stretch each pixel covers.
+   * color it. Grid cells flagged steep are worked out point by point first.
    */
-  private paint(fw: number, fh: number, gw: number, gh: number, lut: Uint8ClampedArray, cyclic: boolean, antialias: boolean): void {
+  private paint(fw: number, fh: number, gw: number, gh: number, width: number, height: number, sample: (sx: number, sy: number) => number, lut: Uint8ClampedArray): void {
     if (this.field.width !== fw || this.field.height !== fh || !this.image) {
       this.field.width = fw;
       this.field.height = fh;
@@ -305,29 +489,36 @@ export class TieDye {
       }
     }
 
+    // Steep cells: replace the interpolated value with the real one.
+    const steep = this.steep;
+    for (let py = 0; py < fh; py++) {
+      const row = Math.min(gh - 1, Math.floor(((py + 0.5) / fh) * gh)) * gw;
+      const o = py * fw;
+      for (let px = 0; px < fw; px++) {
+        if (!steep[row + Math.min(gw - 1, Math.floor(((px + 0.5) / fw) * gw))]) continue;
+        const v = sample(((px + 0.5) / fw) * width, ((py + 0.5) / fh) * height);
+        if (v === v) vals[o + px] = v;
+      }
+    }
+
     const data = this.image.data;
-    const prefix = antialias ? getPrefix(lut) : null;
+    // Each pixel gets the ramp averaged over the stretch of stripes it covers.
+    // That keeps hard band edges smooth, and where stripes are thinner than a
+    // pixel (the squeezed rim of a conic) it blends them instead of sampling
+    // one at random, which showed up as beads.
+    const prefix = getPrefix(lut);
     let k = 0;
     for (let py = 0; py < fh; py++) {
       const o = py * fw;
       for (let px = 0; px < fw; px++) {
         const s = vals[o + px];
         const f = s - Math.floor(s);
-        if (prefix) {
-          // How far the stripe position moves across this pixel.
-          const dx = px + 1 < fw ? vals[o + px + 1] - s : s - vals[o + px - 1];
-          const dy = py + 1 < fh ? vals[o + fw + px] - s : s - vals[o - fw + px];
-          const w = Math.min(1, Math.abs(dx) + Math.abs(dy)) * LUT_SIZE;
-          averageLUT(prefix, f * LUT_SIZE, w, data, k);
-          k += 4;
-          continue;
-        }
-        const v = cyclic ? f : 1 - Math.abs(2 * f - 1);
-        const li = Math.min(LUT_SIZE - 1, Math.floor(v * LUT_SIZE)) * 3;
-        data[k++] = lut[li];
-        data[k++] = lut[li + 1];
-        data[k++] = lut[li + 2];
-        data[k++] = 255;
+        // How far the stripe position moves across this pixel.
+        const dx = px + 1 < fw ? vals[o + px + 1] - s : s - vals[o + px - 1];
+        const dy = py + 1 < fh ? vals[o + fw + px] - s : s - vals[o - fw + px];
+        const w = Math.min(1, Math.abs(dx) + Math.abs(dy)) * LUT_SIZE;
+        averageLUT(prefix, f * LUT_SIZE, w, data, k);
+        k += 4;
       }
     }
     this.field.getContext("2d")!.putImageData(this.image, 0, 0);

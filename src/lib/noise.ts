@@ -1,5 +1,6 @@
 import { createNoise4D, type NoiseFunction4D } from "simplex-noise";
 import alea from "alea";
+import type { GeoRotation } from "d3-geo";
 
 const DEG2RAD = Math.PI / 180;
 
@@ -67,6 +68,63 @@ export function displacement(
   const dLon = displaceLonNoise(x, y, z, time) * amplitude;
   const dLat = displaceLatNoise(x, y, z, time) * amplitude;
   return [dLon, dLat];
+}
+
+const clampLat = (lat: number) => Math.max(-89.99, Math.min(89.99, lat));
+
+/**
+ * Warp a geographic point by a wave field fixed to the screen, not the globe:
+ * the point is turned into the projection's rotated frame (which stays put on
+ * screen), displaced there, and turned back. As the globe spins, land moves
+ * through the waves instead of carrying them along. `sign` -1 steps back
+ * (approximately undoes the warp), used by the color field.
+ */
+export function warpPoint(
+  lon: number,
+  lat: number,
+  rotation: GeoRotation,
+  frequency: number,
+  amplitude: number,
+  time: number,
+  loop?: WarpLoop,
+  sign = 1
+): [number, number] {
+  const [vLon, vLat] = rotation([lon, lat]);
+  const [dLon, dLat] = displacement(vLon, vLat, frequency, amplitude, time, loop);
+  return rotation.invert([vLon + sign * dLon, clampLat(vLat + sign * dLat)]);
+}
+
+/** How fast the wave pattern changes shape. Once a slider, now fixed. */
+export const WAVE_SPEED = 0.3;
+
+/** Wander noise settings and spring time constant that one jitter value stands for. */
+export interface WanderShape {
+  frequency: number;
+  octaves: number;
+  lacunarity: number;
+  persistence: number;
+  smoothing: number;
+}
+
+export const DEFAULT_JITTER = 0.25;
+
+/**
+ * The single "jitter" slider (0 to 1) drives what used to be four sliders.
+ * Below DEFAULT_JITTER only the main swing plays (persistence 0 silences the
+ * upper octaves) and the spring loosens toward 0.6 s. Above it, the smaller
+ * wobbles fade in and the spring tightens toward 0.05 s. At DEFAULT_JITTER it
+ * gives the old defaults exactly (one octave, 0.3 s), which the homepage map
+ * copies.
+ */
+export function wanderShape(jitter: number): WanderShape {
+  const j = Math.min(Math.max(jitter, 0), 1);
+  const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
+  if (j <= DEFAULT_JITTER) {
+    const u = j / DEFAULT_JITTER;
+    return { frequency: 1, octaves: 5, lacunarity: 2, persistence: 0, smoothing: lerp(0.6, 0.3, u) };
+  }
+  const u = (j - DEFAULT_JITTER) / (1 - DEFAULT_JITTER);
+  return { frequency: 1, octaves: 5, lacunarity: 2, persistence: lerp(0, 0.7, u), smoothing: lerp(0.3, 0.05, u) };
 }
 
 // Wander time runs at this many noise units per second per unit of speed.
