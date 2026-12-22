@@ -2,7 +2,8 @@
 // Only the factories this app actually uses are declared.
 
 declare module "d3-geo-projection" {
-  import type { GeoProjection } from "d3-geo";
+  import type { GeoProjection, GeoRawProjection } from "d3-geo";
+  export const geoHomolosineRaw: GeoRawProjection;
   export function geoMollweide(): GeoProjection;
   export function geoHammer(): GeoProjection;
   export function geoSinusoidal(): GeoProjection;
@@ -49,8 +50,8 @@ declare module "d3-geo-projection" {
 }
 
 declare module "d3-geo-polygon" {
-  import type { GeoProjection } from "d3-geo";
-  export function geoInterruptedHomolosine(): GeoProjection;
+  import type { GeoProjection, GeoRawProjection } from "d3-geo";
+  export function geoInterrupt(project: GeoRawProjection, lobes: number[][][][]): GeoProjection;
   export function geoPolyhedralButterfly(): GeoProjection;
 }
 

@@ -2,7 +2,7 @@ import { GIFEncoder, quantize, applyPalette } from "gifenc";
 import { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, canEncodeVideo } from "mediabunny";
 import { getFitObject, scaleWaves } from "../data/projections";
 import { getLoopWanderRotation, WAVE_SPEED, wanderShape, type RotationSpring, type WarpLoop } from "./noise";
-import { drawMap } from "./drawMap";
+import { MapDrawer } from "./drawMap";
 import { TieDye, type ColorScheme } from "./colorSchemes";
 import type { MapParams, ProjectionDef, Theme } from "../types";
 
@@ -12,6 +12,8 @@ export const EXPORT_SIZE = 1080;
 export const EXPORT_SECONDS = 8;
 // Blank border around the map, as a share of the square's side.
 const MARGIN = 0.05;
+// Coastline detail to keep, in pixels. Finer than the live map's: an export has time.
+const LAND_DETAIL_PX = 0.35;
 // GIF is kept at 20 fps because every frame adds to its size; video is cheap per frame.
 const GIF_FPS = 20;
 const MP4_FPS = 30;
@@ -74,6 +76,7 @@ async function renderLoop(
   const lctx = layer.getContext("2d");
   if (!lctx) throw new Error("no 2d canvas context");
   const dye = new TieDye();
+  const drawer = new MapDrawer();
 
   const dt = 1 / fps;
   const frames = Math.round(EXPORT_SECONDS * fps);
@@ -95,7 +98,7 @@ async function renderLoop(
     proj.rotate([lon, lat, 0]);
 
     lctx.clearRect(0, 0, size, size);
-    drawMap(lctx, proj, o.projectionDef, wp, o.world, t, o.fg, lineWidth, warpLoop);
+    drawer.draw(lctx, proj, o.projectionDef, wp, o.world, t, o.fg, lineWidth, LAND_DETAIL_PX, warpLoop);
     dye.tint(lctx, size, size, proj, wp, t, o.scheme, o.theme, { startTime: o.startTime, seconds: EXPORT_SECONDS });
 
     ctx.fillStyle = o.bg;

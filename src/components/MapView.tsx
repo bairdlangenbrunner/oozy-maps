@@ -4,12 +4,13 @@ import {
   useCallback,
   useMemo,
   useImperativeHandle,
+  useSyncExternalStore,
   type Ref,
 } from "react";
 import * as d3 from "d3-geo";
 import { getWanderRotation, RotationSpring, wanderShape, type DriftState } from "../lib/noise";
 import { exportGIF, exportMP4, type ExportKind } from "../lib/squareExport";
-import { drawMap, type MapFeatures } from "../lib/drawMap";
+import { MapDrawer, type MapFeatures } from "../lib/drawMap";
 import { TieDye, type ColorScheme } from "../lib/colorSchemes";
 import { getFitObject, mapHeight, scaleWaves } from "../data/projections";
 import type { ProjectionDef, MapParams, Theme } from "../types";
@@ -23,11 +24,34 @@ export interface MapViewHandle {
   exportLoop: (kind: ExportKind, onProgress: (fraction: number) => void) => Promise<void>;
 }
 
-// Two land resolutions: 110m while the warp is active (every vertex costs an
-// invert + 2 noise samples per frame), 50m otherwise.
 export type WorldData = MapFeatures;
 
+// The 50m land has about 60,000 points, far more than the live map can redraw
+// 60 times a second, so coastline detail smaller than this many CSS pixels is
+// taken out first.
+const LAND_DETAIL_PX = 0.5;
+// Bent coastlines take more work, and in motion this difference does not show.
+const WAVY_LAND_DETAIL_PX = 0.75;
+
 const MAX_FRAME_DT = 0.1;
+
+function subscribePixelRatio(onChange: () => void): () => void {
+  // The query only matches the current ratio, so it needs making again after each change.
+  let query: MediaQueryList;
+  const listen = () => {
+    query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    query.addEventListener("change", changed);
+  };
+  const changed = () => {
+    query.removeEventListener("change", changed);
+    listen();
+    onChange();
+  };
+  listen();
+  return () => query.removeEventListener("change", changed);
+}
+
+const usePixelRatio = () => useSyncExternalStore(subscribePixelRatio, () => window.devicePixelRatio || 1);
 
 interface Props {
   projectionDef: ProjectionDef;
@@ -59,10 +83,12 @@ export default function MapView({
   const rafRef = useRef<number>(0);
   const timeRef = useRef<number>(0);
   const lastFrameRef = useRef<number>(0);
+  const sizeRef = useRef({ width: 1, height: 1 });
   const initializedRef = useRef(false);
   const needsRedrawRef = useRef(true);
   const springRef = useRef<RotationSpring | null>(null);
   const dyeRef = useRef<TieDye | null>(null);
+  const drawerRef = useRef<MapDrawer | null>(null);
 
   // Latest props for the rAF loop, mirrored in an effect (never during render)
   const stateRef = useRef({ params, paused, freeDrift, theme, scheme, world, projectionDef });
@@ -70,6 +96,9 @@ export default function MapView({
     stateRef.current = { params, paused, freeDrift, theme, scheme, world, projectionDef };
     needsRedrawRef.current = true;
   });
+
+  // Changes when the window moves to another display or the page is zoomed.
+  const pixelRatio = usePixelRatio();
 
   // Natural height for this projection at a given width
   const getDimensions = useCallback(
@@ -90,9 +119,8 @@ export default function MapView({
     const w = canvasWidth;
     const h = getDimensions(w);
 
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
+    canvas.width = Math.round(w * pixelRatio);
+    canvas.height = Math.round(h * pixelRatio);
     canvas.style.width = `${w}px`;
     canvas.style.height = `${h}px`;
 
@@ -117,13 +145,16 @@ export default function MapView({
       ]);
     }
 
+    // Keep facing the same way, so a resize doesn't flash the starting view.
+    if (projRef.current) proj.rotate(projRef.current.rotate());
     projRef.current = proj;
+    sizeRef.current = { width: w, height: h };
     initializedRef.current = true;
     needsRedrawRef.current = true;
-  }, [canvasWidth, getDimensions, projectionDef]);
+  }, [canvasWidth, getDimensions, pixelRatio, projectionDef]);
 
   // Draw the whole map — called on animated frames and dirty redraws
-  const draw = useCallback((time = 0) => {
+  const draw = useCallback((time: number) => {
     const canvas = canvasRef.current;
     const proj = projRef.current;
     if (!canvas || !proj) return;
@@ -131,16 +162,15 @@ export default function MapView({
     if (!ctx) return;
 
     const { params: p, theme: th, scheme: sc, world: w, projectionDef: pDef } = stateRef.current;
-    const dpr = window.devicePixelRatio || 1;
-    const cw = canvas.width / dpr;
-    const ch = canvas.height / dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const { width: cw, height: ch } = sizeRef.current;
+    ctx.setTransform(canvas.width / cw, 0, 0, canvas.height / ch, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
 
     const wp = scaleWaves(p, pDef);
-    drawMap(ctx, proj, pDef, wp, w, time, PALETTE[th].fg, p.lineWidth);
+    // Rebuilt when hot reload swaps in a new class; the ref would otherwise keep the old one.
+    if (!(drawerRef.current instanceof MapDrawer)) drawerRef.current = new MapDrawer();
+    drawerRef.current.draw(ctx, proj, pDef, wp, w, time, PALETTE[th].fg, p.lineWidth, p.waveAmplitude > 0 ? WAVY_LAND_DETAIL_PX : LAND_DETAIL_PX);
     if (sc.ramp) {
-      // Rebuilt when hot reload swaps in a new TieDye class; the ref would otherwise keep the old one.
       if (!(dyeRef.current instanceof TieDye)) dyeRef.current = new TieDye();
       dyeRef.current.tint(ctx, cw, ch, proj, wp, time, sc, th);
     }
@@ -149,7 +179,7 @@ export default function MapView({
   // Init when projection or size changes
   useEffect(() => {
     initCanvas();
-    draw();
+    draw(timeRef.current);
   }, [initCanvas, draw]);
 
   // Animation loop — advances time when playing; redraws only when time

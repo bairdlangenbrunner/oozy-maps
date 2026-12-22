@@ -1,5 +1,6 @@
-import { geoRotation, type GeoProjection } from "d3-geo";
-import { displacement, dyeNoise4D, warpPoint, WAVE_SPEED, type WarpLoop } from "./noise";
+import type { GeoProjection } from "d3-geo";
+import { dyeNoise4D, WAVE_SPEED, type WarpLoop } from "./noise";
+import { Flow, inViewFrame, toVec, Turn, waveFlow, type Vec } from "./warp";
 import type { MapParams, Theme } from "../types";
 
 // Color schemes. "default" is the plain one-color ink. The others paint
@@ -307,10 +308,11 @@ const BANDS_FIELD_SCALE = 1;
 const FILL_PASSES = 3;
 // Where the projection squeezes the globe (the outer rim of the conics, where
 // 20° of latitude is a few pixels deep), the field changes too fast for the
-// coarse grid and the interpolation turns the stripes into beads. Grid cells
-// whose neighbors differ by more than this many stripes are worked out point
-// by point at the tint image's resolution instead.
-const STEEP = 0.18;
+// coarse grid and the interpolation turns the stripes into beads. Where the
+// field bends between grid points by more than this many stripes, it is worked
+// out point by point at the tint image's resolution instead. (A steady climb,
+// however steep, comes through the interpolation fine.)
+const STEEP = 0.4;
 
 /** An export's loop, so the colors come back to where they started. */
 export interface DyeLoop {
@@ -318,7 +320,65 @@ export interface DyeLoop {
   seconds: number;
 }
 
-const clampLat = (lat: number) => Math.max(-89.99, Math.min(89.99, lat));
+/** Stripe position at point `i` of a set of screen points, NaN off the map. */
+type Sampler = (at: ViewPoints, i: number) => number;
+
+/**
+ * Which point of the sphere lies under each pixel of an image laid over the
+ * map, in the view's frame. That never changes while the globe turns, so each
+ * one is worked out the first time it's needed and kept.
+ */
+class ViewPoints {
+  private xyz: Float32Array;
+  private key: string;
+  private proj: GeoProjection;
+  private w: number;
+  private h: number;
+  private width: number;
+  private height: number;
+
+  private constructor(proj: GeoProjection, key: string, w: number, h: number, width: number, height: number) {
+    this.proj = proj;
+    this.key = key;
+    this.w = w;
+    this.h = h;
+    this.width = width;
+    this.height = height;
+    // Infinity means not worked out yet, NaN means off the map.
+    this.xyz = new Float32Array(w * h * 3).fill(Infinity);
+  }
+
+  /** `old` if it still fits, or a fresh set. */
+  static reuse(old: ViewPoints | null, proj: GeoProjection, w: number, h: number, width: number, height: number): ViewPoints {
+    const key = [w, h, width, height, proj.scale(), proj.translate()].join();
+    return old?.proj === proj && old.key === key ? old : new ViewPoints(proj, key, w, h, width, height);
+  }
+
+  /** Write point `i` to `out`; false if it is off the map. */
+  get(i: number, out: Vec): boolean {
+    const { xyz } = this;
+    const k = i * 3;
+    if (xyz[k] === Infinity) this.find(i);
+    out[0] = xyz[k];
+    out[1] = xyz[k + 1];
+    out[2] = xyz[k + 2];
+    return out[0] === out[0];
+  }
+
+  private find(i: number): void {
+    const sx = (((i % this.w) + 0.5) / this.w) * this.width;
+    const sy = ((Math.floor(i / this.w) + 0.5) / this.h) * this.height;
+    const { proj } = this;
+    const v = inViewFrame(proj, () => {
+      const geo = proj.invert!([sx, sy]);
+      // Off the map: no inverse, or one that doesn't project back here.
+      const back = geo && Number.isFinite(geo[0]) && Number.isFinite(geo[1]) ? proj(geo) : null;
+      if (!geo || !back || !(Math.abs(back[0] - sx) <= 1 && Math.abs(back[1] - sy) <= 1)) return null;
+      return toVec(geo[0], geo[1]);
+    });
+    this.xyz.set(v ?? [NaN, NaN, NaN], i * 3);
+  }
+}
 
 /**
  * Paints the tie-dye field for one frame and tints whatever is already drawn
@@ -328,6 +388,8 @@ export class TieDye {
   private field = document.createElement("canvas");
   private image: ImageData | null = null;
   private grid = new Float32Array(0);
+  private coarse: ViewPoints | null = null;
+  private fine: ViewPoints | null = null;
 
   /**
    * Tint the opaque parts of `ctx` (width × height in the projection's units)
@@ -354,7 +416,7 @@ export class TieDye {
     const scale = ramp.bands ? BANDS_FIELD_SCALE : FIELD_SCALE;
     const fw = Math.max(8, Math.round(width * scale));
     const fh = Math.max(8, Math.round(height * scale));
-    this.paint(fw, fh, gw, gh, width, height, sample, getLUT(scheme, theme));
+    this.paint(fw, fh, gw, gh, width, height, sample, proj, getLUT(scheme, theme));
 
     ctx.save();
     ctx.globalCompositeOperation = "source-in";
@@ -368,37 +430,26 @@ export class TieDye {
    * Stripe position at each grid point, NaN where the point is off the map.
    * Returns the function that works out one point, for refining steep cells.
    */
-  private fillGrid(gw: number, gh: number, width: number, height: number, proj: GeoProjection, p: MapParams, time: number, stripes: number, loop?: DyeLoop): (sx: number, sy: number) => number {
+  private fillGrid(gw: number, gh: number, width: number, height: number, proj: GeoProjection, p: MapParams, time: number, stripes: number, loop?: DyeLoop): Sampler {
     if (this.grid.length !== gw * gh) this.grid = new Float32Array(gw * gh);
     const grid = this.grid;
-    const warping = p.waveAmplitude > 0;
     const warpLoop: WarpLoop | undefined = loop && { start: loop.startTime * WAVE_SPEED, period: loop.seconds * WAVE_SPEED };
     const sloshLoop: WarpLoop | undefined = loop && { start: loop.startTime * SLOSH_SPEED + SLOSH_OFFSET, period: loop.seconds * SLOSH_SPEED };
-    const sloshTime = time * SLOSH_SPEED + SLOSH_OFFSET;
-    const invert = proj.invert!.bind(proj);
-    const rotation = geoRotation(proj.rotate());
+    const slosh = new Flow(SLOSH_FREQ, SLOSH_AMPLITUDE, time * SLOSH_SPEED + SLOSH_OFFSET, sloshLoop);
+    const turn = new Turn(proj.rotate());
+    const waves = waveFlow(p, time, warpLoop);
+    const u: Vec = [0, 0, 0];
 
-    const sample = (sx: number, sy: number): number => {
-      const geo = invert([sx, sy]);
-      // Off the map: no inverse, or one that doesn't project back here.
-      const back = geo && Number.isFinite(geo[0]) && Number.isFinite(geo[1]) ? proj(geo) : null;
-      if (!geo || !back || Math.abs(back[0] - sx) > 1 || Math.abs(back[1] - sy) > 1) return NaN;
-      let [lon, lat] = geo;
-      // What's drawn here was moved here by the land's wave warp; step back
-      // to where it came from so the colors ride along with it.
-      if (warping) {
-        [lon, lat] = warpPoint(lon, lat, rotation, p.waveFrequency, p.waveAmplitude, time * WAVE_SPEED, warpLoop, -1);
-      }
-      const [sLon, sLat] = displacement(lon, lat, SLOSH_FREQ, SLOSH_AMPLITUDE, sloshTime, sloshLoop);
-      lon += sLon;
-      lat = clampLat(lat + sLat);
+    const sample = (at: ViewPoints, i: number): number => {
+      if (!at.get(i, u)) return NaN;
+      // What's drawn here was moved here by the land's waves; step back to
+      // where it came from so the colors ride along with it.
+      waves?.move(u, -1);
+      turn.toGlobe(u);
+      slosh.move(u);
 
       // Pattern noise sampled on the unit sphere, so it's seamless everywhere.
-      const λ = (lon * Math.PI) / 180;
-      const φ = (lat * Math.PI) / 180;
-      const ux = Math.cos(φ) * Math.cos(λ);
-      const uy = Math.cos(φ) * Math.sin(λ);
-      const uz = Math.sin(φ);
+      const [ux, uy, uz] = u;
       const x = ux * PATTERN_FREQ;
       const y = uy * PATTERN_FREQ;
       const z = uz * PATTERN_FREQ;
@@ -407,19 +458,15 @@ export class TieDye {
       return (g + n) * stripes;
     };
 
-    for (let gy = 0; gy < gh; gy++) {
-      const sy = ((gy + 0.5) / gh) * height;
-      for (let gx = 0; gx < gw; gx++) {
-        grid[gy * gw + gx] = sample(((gx + 0.5) / gw) * width, sy);
-      }
-    }
+    this.coarse = ViewPoints.reuse(this.coarse, proj, gw, gh, width, height);
+    for (let i = 0; i < grid.length; i++) grid[i] = sample(this.coarse, i);
     this.markSteep(gw, gh);
     return sample;
   }
 
   private steep = new Uint8Array(0);
 
-  /** Flag grid cells where the field jumps between neighbors, and the cells around them. */
+  /** Flag grid cells where the field changes abruptly between neighbors, and the cells around them. */
   private markSteep(gw: number, gh: number): void {
     if (this.steep.length !== gw * gh) this.steep = new Uint8Array(gw * gh);
     const grid = this.grid;
@@ -434,12 +481,11 @@ export class TieDye {
       for (let gx = 0; gx < gw; gx++) {
         const i = gy * gw + gx;
         const v = grid[i];
-        // NaN compares false, so off-map neighbors never count as a jump.
-        if ((gx + 1 < gw && Math.abs(grid[i + 1] - v) > STEEP) || (gy + 1 < gh && Math.abs(grid[i + gw] - v) > STEEP)) {
-          mark(gx, gy);
-          if (gx + 1 < gw) mark(gx + 1, gy);
-          if (gy + 1 < gh) mark(gx, gy + 1);
-        }
+        // NaN compares false, so off-map neighbors never count. Next to them
+        // there is nothing to compare a climb with, so any big step counts.
+        const abrupt = (before: number, after: number) =>
+          Math.abs(before + after - 2 * v) > STEEP || (before !== before && Math.abs(after - v) > STEEP) || (after !== after && Math.abs(before - v) > STEEP);
+        if (abrupt(gx > 0 ? grid[i - 1] : NaN, gx + 1 < gw ? grid[i + 1] : NaN) || abrupt(gy > 0 ? grid[i - gw] : NaN, gy + 1 < gh ? grid[i + gw] : NaN)) mark(gx, gy);
       }
     }
   }
@@ -452,7 +498,7 @@ export class TieDye {
    * band edges, unlike bilinear, which kinks them at every grid cell), then
    * color it. Grid cells flagged steep are worked out point by point first.
    */
-  private paint(fw: number, fh: number, gw: number, gh: number, width: number, height: number, sample: (sx: number, sy: number) => number, lut: Uint8ClampedArray): void {
+  private paint(fw: number, fh: number, gw: number, gh: number, width: number, height: number, sample: Sampler, proj: GeoProjection, lut: Uint8ClampedArray): void {
     if (this.field.width !== fw || this.field.height !== fh || !this.image) {
       this.field.width = fw;
       this.field.height = fh;
@@ -491,12 +537,13 @@ export class TieDye {
 
     // Steep cells: replace the interpolated value with the real one.
     const steep = this.steep;
+    const fine = (this.fine = ViewPoints.reuse(this.fine, proj, fw, fh, width, height));
     for (let py = 0; py < fh; py++) {
       const row = Math.min(gh - 1, Math.floor(((py + 0.5) / fh) * gh)) * gw;
       const o = py * fw;
       for (let px = 0; px < fw; px++) {
         if (!steep[row + Math.min(gw - 1, Math.floor(((px + 0.5) / fw) * gw))]) continue;
-        const v = sample(((px + 0.5) / fw) * width, ((py + 0.5) / fh) * height);
+        const v = sample(fine, o + px);
         if (v === v) vals[o + px] = v;
       }
     }

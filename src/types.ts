@@ -4,6 +4,8 @@ export interface ProjectionDef {
   name: string;
   fn: () => GeoProjection;
   conic?: boolean;
+  /** How many points a star-shaped map has. */
+  star?: number;
 }
 
 export interface ProjectionGroup {

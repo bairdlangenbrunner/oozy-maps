@@ -10,13 +10,14 @@ import Controls from "./components/Controls";
 import HelpDialog from "./components/HelpDialog";
 import { useSwipeAway } from "./lib/useSwipeAway";
 import { allProjections, defaultProjectionName, fitMapWidth } from "./data/projections";
+import { PARAM_RANGE } from "./data/sliders";
 import { DEFAULT_JITTER, DriftState, setNoiseSeed } from "./lib/noise";
 import type { ExportKind } from "./lib/squareExport";
 import type { MapParams, NumericParamKey, Theme } from "./types";
 import "./App.css";
 
 // Land data is bundled from the world-atlas npm package (no runtime CDN
-// dependency). 110m is used while warping, 50m otherwise — see MapView.
+// dependency). 110m is small and shows first; 50m takes over once it has loaded.
 import land110Url from "world-atlas/land-110m.json?url";
 import land50Url from "world-atlas/land-50m.json?url";
 
@@ -59,7 +60,8 @@ function readStateFromURL(): URLState {
     const v = q.get(k);
     if (v !== null) {
       const n = parseFloat(v);
-      if (Number.isFinite(n)) params[k] = n;
+      const [min, max] = PARAM_RANGE[k];
+      if (Number.isFinite(n)) params[k] = Math.min(max, Math.max(min, n));
     }
   }
   const g = q.get("showGraticule");
@@ -126,7 +128,8 @@ export default function App() {
   const [projectionName, setProjectionName] = useState(initial.projection);
   const [params, setParams] = useState<MapParams>(initial.params);
   const [seed, setSeed] = useState(initial.seed);
-  const [paused, setPaused] = useState(false);
+  // Readers who ask their system for less motion get a still map until they press play.
+  const [paused, setPaused] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [freeDrift, setFreeDrift] = useState(initial.freeDrift);
   const [theme, setTheme] = useState<Theme>("light");
   const [colors, setColors] = useState<ColorSchemeName>(initial.colors);

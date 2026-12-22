@@ -1,6 +1,7 @@
 import * as d3 from "d3-geo";
 import * as d3Proj from "d3-geo-projection";
-import { geoInterruptedHomolosine, geoPolyhedralButterfly } from "d3-geo-polygon";
+import { geoPolyhedralButterfly } from "d3-geo-polygon";
+import { fastInterruptedHomolosine } from "../lib/homolosine";
 import type { MapParams, ProjectionDef, ProjectionGroup } from "../types";
 
 export const projectionGroups: ProjectionGroup[] = [
@@ -61,7 +62,7 @@ export const projectionGroups: ProjectionGroup[] = [
       },
       {
         name: "interrupted goode homolosine",
-        fn: () => geoInterruptedHomolosine().precision(0.1),
+        fn: () => fastInterruptedHomolosine().precision(0.1),
       },
     ],
   },
@@ -142,13 +143,15 @@ export const projectionGroups: ProjectionGroup[] = [
       {
         name: "berghaus star",
         fn: () => d3Proj.geoBerghaus().precision(0.1),
+        star: 5,
       },
       { name: "loximuthal", fn: () => d3Proj.geoLoximuthal().precision(0.1) },
       { name: "polyconic", fn: () => d3Proj.geoPolyconic().precision(0.1) },
       { name: "bottomley", fn: () => d3Proj.geoBottomley().precision(0.1) },
       // Cahill's globe unfolded from an octahedron. Fuller's airocean and the
-      // Waterman butterfly were tried and dropped: cutting the land along
-      // their many faces every frame ran at about 1 and 4 frames a second.
+      // Waterman butterfly were tried and dropped: with d3 cutting the land
+      // along their many faces they ran at about 1 and 4 frames a second.
+      // They haven't been tried with the faster cutting in lib/faces.ts.
       { name: "butterfly", fn: () => geoPolyhedralButterfly().precision(0.1) },
     ],
   },
@@ -171,32 +174,6 @@ export function getFitObject(def: ProjectionDef): d3.GeoPermissibleObjects {
   return def.conic
     ? d3.geoGraticule().extent(CONIC_EXTENT).outline()
     : ({ type: "Sphere" } as d3.GeoPermissibleObjects);
-}
-
-// The conic outline a hair inside ±180°, so after the round trip through the
-// rotation its edges can't flip to the other side of the cut.
-const conicFrame = d3
-  .geoGraticule()
-  .extent([
-    [CONIC_EXTENT[0][0] + 1e-6, CONIC_EXTENT[0][1]],
-    [CONIC_EXTENT[1][0] - 1e-6, CONIC_EXTENT[1][1]],
-  ])
-  .outline();
-
-/**
- * The map's outline for this frame, used to clip and stroke. A sphere looks
- * the same at any rotation, but a conic's bounded band does not: left on the
- * globe, it tilts as the globe wanders and the outline swings off across the
- * screen. So the band is turned back by the rotation, which keeps it fixed on
- * screen in the same fan shape the map was fitted to.
- */
-export function frameOutline(def: ProjectionDef, proj: d3.GeoProjection): d3.GeoPermissibleObjects {
-  if (!def.conic) return getFitObject(def);
-  const rotation = d3.geoRotation(proj.rotate());
-  return {
-    type: "Polygon",
-    coordinates: conicFrame.coordinates.map((ring) => ring.map((pt) => rotation.invert(pt as [number, number]))),
-  };
 }
 
 const thumbCache = new WeakMap<ProjectionDef, string>();
@@ -273,8 +250,8 @@ export function fitMapWidth(def: ProjectionDef, maxW: number, maxH: number): num
   return Math.min(maxW, Math.max(w, MIN_MAP_WIDTH));
 }
 
-export function makeGraticule(def: ProjectionDef, step: number): GeoJSON.MultiLineString {
-  const g = d3.geoGraticule().step([step, step]);
-  if (def.conic) g.extent(CONIC_EXTENT);
-  return g();
+/** The grid of latitude and longitude lines, the same on every projection. */
+export function makeGraticule(step: number): GeoJSON.MultiLineString {
+  // A point every 5° is enough: the projection adds more wherever a line curves.
+  return d3.geoGraticule().step([step, step]).precision(5)();
 }

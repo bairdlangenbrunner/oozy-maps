@@ -1,20 +1,16 @@
 import { createNoise4D, type NoiseFunction4D } from "simplex-noise";
 import alea from "alea";
-import type { GeoRotation } from "d3-geo";
-
-const DEG2RAD = Math.PI / 180;
+import { createWaveField, type WaveField } from "./waveField";
 
 // All noise fields are seeded so a given (seed, params, time) is fully
 // reproducible — this is what makes shared URLs show the same map.
 let wanderNoise: NoiseFunction4D;
-let displaceLonNoise: NoiseFunction4D;
-let displaceLatNoise: NoiseFunction4D;
+let waveNoise: WaveField;
 let dyeNoise: NoiseFunction4D;
 
 export function setNoiseSeed(seed: number): void {
   wanderNoise = createNoise4D(alea(`wander:${seed}`));
-  displaceLonNoise = createNoise4D(alea(`dlon:${seed}`));
-  displaceLatNoise = createNoise4D(alea(`dlat:${seed}`));
+  waveNoise = createWaveField(`wave:${seed}`);
   dyeNoise = createNoise4D(alea(`dye:${seed}`));
 }
 
@@ -35,63 +31,26 @@ export interface WarpLoop {
 }
 
 /**
- * Sample displacement at a geographic point by converting to 3D cartesian
- * on the unit sphere, ensuring seamless wrapping at ±180° and poles.
- * Returns [dLon, dLat] displacement in degrees.
+ * The push at one point in space and time, written to `out`. It is what drives
+ * the waves and the colors' slosh (see Flow in warp.ts).
  */
-export function displacement(
-  lon: number,
-  lat: number,
-  frequency: number,
-  amplitude: number,
-  time: number,
-  loop?: WarpLoop
-): [number, number] {
-  if (loop) {
-    // Blend the field with itself one period earlier. At the start of the
-    // loop it is all the current field, at the end all the earlier one, which
-    // is the start again. Dividing by the blend's length keeps the waves from
-    // flattening midway.
-    const s = Math.min(Math.max((time - loop.start) / loop.period, 0), 1);
-    const [aLon, aLat] = displacement(lon, lat, frequency, amplitude, time);
-    const [bLon, bLat] = displacement(lon, lat, frequency, amplitude, time - loop.period);
-    const norm = 1 / Math.hypot(1 - s, s);
-    return [((1 - s) * aLon + s * bLon) * norm, ((1 - s) * aLat + s * bLat) * norm];
+export function waveNoise3(x: number, y: number, z: number, time: number, out: [number, number, number], loop?: WarpLoop): void {
+  if (!loop) {
+    waveNoise(x, y, z, time, out);
+    return;
   }
-  const λ = lon * DEG2RAD;
-  const φ = lat * DEG2RAD;
-  const cosφ = Math.cos(φ);
-  const x = cosφ * Math.cos(λ) * frequency;
-  const y = cosφ * Math.sin(λ) * frequency;
-  const z = Math.sin(φ) * frequency;
-
-  const dLon = displaceLonNoise(x, y, z, time) * amplitude;
-  const dLat = displaceLatNoise(x, y, z, time) * amplitude;
-  return [dLon, dLat];
-}
-
-const clampLat = (lat: number) => Math.max(-89.99, Math.min(89.99, lat));
-
-/**
- * Warp a geographic point by a wave field fixed to the screen, not the globe:
- * the point is turned into the projection's rotated frame (which stays put on
- * screen), displaced there, and turned back. As the globe spins, land moves
- * through the waves instead of carrying them along. `sign` -1 steps back
- * (approximately undoes the warp), used by the color field.
- */
-export function warpPoint(
-  lon: number,
-  lat: number,
-  rotation: GeoRotation,
-  frequency: number,
-  amplitude: number,
-  time: number,
-  loop?: WarpLoop,
-  sign = 1
-): [number, number] {
-  const [vLon, vLat] = rotation([lon, lat]);
-  const [dLon, dLat] = displacement(vLon, vLat, frequency, amplitude, time, loop);
-  return rotation.invert([vLon + sign * dLon, clampLat(vLat + sign * dLat)]);
+  // Blend the field with itself one period earlier. At the start of the loop
+  // it is all the current field, at the end all the earlier one, which is the
+  // start again. Dividing by the blend's length keeps the waves from
+  // flattening midway.
+  const s = Math.min(Math.max((time - loop.start) / loop.period, 0), 1);
+  const norm = 1 / Math.hypot(1 - s, s);
+  waveNoise(x, y, z, time, out);
+  const [a, b, c] = out;
+  waveNoise(x, y, z, time - loop.period, out);
+  out[0] = ((1 - s) * a + s * out[0]) * norm;
+  out[1] = ((1 - s) * b + s * out[1]) * norm;
+  out[2] = ((1 - s) * c + s * out[2]) * norm;
 }
 
 /** How fast the wave pattern changes shape. Once a slider, now fixed. */
@@ -266,7 +225,8 @@ export class DriftState {
     const targetLonVel = fbm1D(t, 100, octaves, frequency, lacunarity, persistence, rate) * amount * lonScale;
     const targetLatVel = fbm1D(200, t, octaves, frequency, lacunarity, persistence, rate) * amount * latScale;
 
-    const smoothing = 0.02;
+    // 2% of the way per 60th of a second, whatever the display's frame rate.
+    const smoothing = 1 - Math.pow(0.98, dt * 60);
     this.smoothLonVel += (targetLonVel - this.smoothLonVel) * smoothing;
     this.smoothLatVel += (targetLatVel - this.smoothLatVel) * smoothing;
 

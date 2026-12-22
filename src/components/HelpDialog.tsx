@@ -37,8 +37,8 @@ const SECTIONS: { title: string; entries: Entry[] }[] = [
     title: "buttons",
     entries: [
       { name: "ooze controls", text: "on a phone, opens the sliders in a panel at the bottom of the screen. tap the map, tap ×, or swipe it away in any direction to close it." },
-      { name: "pause / play", text: "stops and restarts the motion." },
-      { name: "reset", text: "puts every setting and the projection back to the defaults." },
+      { name: "pause / play", text: "stops and restarts the motion. if your system is set to reduce motion, the map starts paused." },
+      { name: "reset", text: "puts every slider, the graticule, free drift, and the projection back to the defaults. the colors and the random pattern stay." },
       { name: "randomize", text: "picks a new projection, a new random pattern, and new values for every slider you haven't locked." },
       { name: "save gif / save mp4", text: "renders an 8 second loop of the current map as a square video, sized for instagram." },
       { name: "? and ☾ / ☀", text: "the two round buttons at the top right. ? opens this guide, and ☾ / ☀ switches between light and dark." },

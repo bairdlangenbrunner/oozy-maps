@@ -1,22 +1,6 @@
 import { useId } from "react";
+import { sliders } from "../data/sliders";
 import type { MapParams, NumericParamKey } from "../types";
-
-interface SliderDef {
-  key: NumericParamKey;
-  label: string;
-  min: number;
-  max: number;
-  step: number;
-}
-
-const sliders: SliderDef[] = [
-  { key: "wanderSpeed", label: "wander speed", min: 0.0, max: 2.0, step: 0.01 },
-  { key: "wanderAmount", label: "wander amount", min: 0, max: 180, step: 1 },
-  { key: "jitter", label: "jitter", min: 0, max: 1, step: 0.01 },
-  { key: "lonLatRatio", label: "lon/lat ratio", min: 0.2, max: 5.0, step: 0.1 },
-  { key: "waveAmplitude", label: "wave amplitude", min: 0, max: 15, step: 0.5 },
-  { key: "waveFrequency", label: "wave frequency", min: 0.5, max: 10.0, step: 0.5 },
-];
 
 interface Props {
   params: MapParams;
@@ -78,8 +62,9 @@ export default function SliderPanel({ params, onChange, onToggleBool, freeDrift,
       {/* Same two columns as the sliders, so free drift lines up with the right column. */}
       <div className="slider-grid toggle-grid">
         <div className="toggle-row">
-          <label className="slider-label">graticule</label>
+          <label className="slider-label" htmlFor={`${idPrefix}-graticule`}>graticule</label>
           <button
+            id={`${idPrefix}-graticule`}
             className={`slide-toggle${params.showGraticule ? " on" : ""}`}
             onClick={() => onToggleBool("showGraticule")}
             role="switch"
@@ -89,8 +74,9 @@ export default function SliderPanel({ params, onChange, onToggleBool, freeDrift,
           </button>
         </div>
         <div className="toggle-row">
-          <label className="slider-label">free drift</label>
+          <label className="slider-label" htmlFor={`${idPrefix}-drift`}>free drift</label>
           <button
+            id={`${idPrefix}-drift`}
             className={`slide-toggle${freeDrift ? " on" : ""}`}
             onClick={onToggleFreeDrift}
             role="switch"
